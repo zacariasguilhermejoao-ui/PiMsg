@@ -22,16 +22,29 @@ private const val MAX_BYTES = 50L * 1024 * 1024
 
 // Decodifica fotografias em tamanho controlado para evitar falta de memória em telemóveis modestos.
 suspend fun decodeBitmapUri(cr: ContentResolver, uri: Uri, maxDimension: Int = 2048): Bitmap? = withContext(Dispatchers.IO) {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return@withContext null
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
-    var sample = 1
-    while (max(bounds.outWidth / sample, bounds.outHeight / sample) > maxDimension) sample *= 2
-    val options = BitmapFactory.Options().apply {
-        inSampleSize = sample
-        inPreferredConfig = Bitmap.Config.ARGB_8888
+    // Alguns providers (Galeria/Documentos/nuvem) entregam streams que não podem
+    // ser reabertos. Copiamos uma única vez para cache e descodificamos a partir
+    // do mesmo ficheiro, em vez de abrir o URI duas vezes.
+    val staged = File.createTempFile("pimsg_image_", ".img")
+    try {
+        val input = cr.openInputStream(uri) ?: return@withContext null
+        input.use { source -> staged.outputStream().use { target -> source.copyTo(target) } }
+        if (staged.length() <= 0L) return@withContext null
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(staged.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+
+        var sample = 1
+        while (max(bounds.outWidth / sample, bounds.outHeight / sample) > maxDimension) sample *= 2
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        BitmapFactory.decodeFile(staged.absolutePath, options)
+    } finally {
+        staged.delete()
     }
-    cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
 }
 
 // Lê o conteúdo pelo ContentResolver. O URI pode apontar para a galeria, Documentos ou nuvem;
