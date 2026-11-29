@@ -209,7 +209,7 @@ async function handle(request, env) {
   // Pairing QR lifecycle: the browser creates a short-lived code, Android approves it.
   if (path === "/v1/desktop/pair/start" && method === "POST") {
     const now = Date.now();
-    await env.DB.prepare("DELETE FROM desktop_pairings WHERE expires_at < ? OR claimed_at IS NOT NULL").bind(now - 86400000).run();
+    await env.DB.prepare("DELETE FROM desktop_pairings WHERE expires_at < ? AND id NOT IN (SELECT pair_id FROM desktop_sessions)").bind(now - 86400000).run();
     const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM desktop_pairings WHERE created_at > ?").bind(now - 3600000).first();
     if ((active?.n || 0) > 100) return fail(429, "muitas tentativas; tenta mais tarde");
     const pairId = crypto.randomUUID();
