@@ -36,6 +36,7 @@ class PlayBilling(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var reconnectAttempted = false
     private val client = BillingClient.newBuilder(context.applicationContext)
         .setListener(this)
         .enablePendingPurchases(
@@ -53,6 +54,7 @@ class PlayBilling(
         client.startConnection(object : BillingClientStateListener {
             override fun onBillingSetupFinished(result: com.android.billingclient.api.BillingResult) {
                 if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+                    reconnectAttempted = false
                     loadProducts()
                     syncPurchases()
                 } else {
@@ -97,9 +99,25 @@ class PlayBilling(
                 } else if (missing.isNotEmpty()) {
                     onMessage("${missing.size} opção(ões) de subscrição não foram encontradas na Google Play. Os planos disponíveis continuam visíveis.")
                 }
+            } else if (
+                result.responseCode == BillingClient.BillingResponseCode.SERVICE_DISCONNECTED &&
+                !reconnectAttempted
+            ) {
+                // A ligação pode cair entre o setup e a consulta dos produtos.
+                // Fazemos uma única reconexão automática para evitar ciclos infinitos.
+                reconnectAttempted = true
+                onProducts(emptyMap())
+                onMessage("A ligação à Google Play caiu. A tentar restabelecer a ligação...")
+                connect()
             } else {
                 onProducts(emptyMap())
-                onMessage("Não foi possível carregar os preços da Google Play (código ${result.responseCode}: ${result.debugMessage}).")
+                val detail = result.debugMessage.takeIf { it.isNotBlank() }
+                onMessage(
+                    if (result.responseCode == BillingClient.BillingResponseCode.SERVICE_DISCONNECTED)
+                        "A Google Play continua desligada. Verifica a Play Store e tenta novamente."
+                    else
+                        "Não foi possível carregar os preços da Google Play (código ${result.responseCode}${detail?.let { ": $it" } ?: ""})."
+                )
             }
         }
     }
@@ -191,6 +209,7 @@ class PlayBilling(
     }
 
     fun refreshProducts() {
+        reconnectAttempted = false
         if (client.isReady) loadProducts() else connect()
     }
 
