@@ -132,8 +132,10 @@ private fun normalizeSearchPhone(context: android.content.Context, raw: String):
 
 private fun openSmsInvite(context: android.content.Context, phone: String, inviterName: String) {
     val message = "Olá, aqui é $inviterName. Estou a usar o PiMsg para mensagens e chamadas, de forma simples e segura, e gostava de te ter lá. Podes instalar aqui: https://play.google.com/store/apps/details?id=com.pimsg.isabstudio"
-    val uri = Uri.parse("sms:$phone?body=${Uri.encode(message)}")
-    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+    val normalizedPhone = phone.trim().replace(Regex("[^+0-9]"), "")
+    val uri = Uri.fromParts("smsto", normalizedPhone, null)
+    val intent = Intent(Intent.ACTION_SENDTO, uri).putExtra("sms_body", message)
+    runCatching { context.startActivity(intent) }
         .onFailure {
             android.widget.Toast.makeText(context, "Não foi possível abrir a aplicação de SMS.", android.widget.Toast.LENGTH_SHORT).show()
         }
