@@ -263,7 +263,7 @@ async function handle(request, env) {
     ]);
     return json({ ok: true, device_name: deviceName });
   }
-  const pairClaim = path.match(/^\\/v1\\/desktop\\/pair\\/([0-9a-f-]{36})\\/claim$/);
+  const pairClaim = path.match(/^\/v1\/desktop\/pair\/([0-9a-f-]{36})\/claim$/);
   if (pairClaim && method === "POST") {
     const pollToken = request.headers.get("x-pimsg-poll-token") || "";
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pollToken));
