@@ -289,6 +289,7 @@ class MainActivity : ComponentActivity() {
 
 private sealed interface Screen {
     data object Home : Screen
+    data object HomeMenu : Screen
     data class Chat(val ref: ChatRef) : Screen
     data object Profile : Screen
     data object QR : Screen
@@ -323,7 +324,7 @@ private fun AppRoot(activity: MainActivity) {
     // garantimos que Voltar regressa à Home, sem recuperar um chat antigo.
     fun navigateFromHomeMenu(destination: Screen) {
         if (destination != screen) {
-            backStack = listOf(Screen.Home)
+            backStack = backStack + Screen.HomeMenu
             screen = destination
         }
     }
@@ -404,7 +405,8 @@ private fun AppRoot(activity: MainActivity) {
             else -> {
                 BackHandler(enabled = screen != Screen.Home || backStack.isNotEmpty()) { goBack() }
                 when (val s = screen) {
-                    is Screen.Home -> HomeScreen(
+                    is Screen.Home, is Screen.HomeMenu -> HomeScreen(
+                        openMenuOnStart = s is Screen.HomeMenu,
                         onSignOut = ::signOut,
                         onOpenChat = { navigateTo(Screen.Chat(it)) },
                         onOpenStories = { navigateTo(Screen.Stories(it)) },
