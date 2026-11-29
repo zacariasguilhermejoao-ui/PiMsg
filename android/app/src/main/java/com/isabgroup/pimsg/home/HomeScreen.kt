@@ -164,6 +164,8 @@ fun HomeScreen(
     initialContactCode: String? = null,
     initialContactSlug: String? = null,
     initialGroupCode: String? = null,
+    notifyAfterLinkInstall: Boolean = false,
+    onPiLinkReminder: (String, String) -> Unit = { _, _ -> },
     onPiLinkConsumed: () -> Unit = {},
     vm: HomeViewModel = viewModel(),
 ) {
@@ -300,10 +302,12 @@ fun HomeScreen(
     LaunchedEffect(initialContactCode, initialContactSlug, initialGroupCode) {
         when {
             !initialContactCode.isNullOrBlank() -> vm.openRequestCode(initialContactCode) { id, user ->
+                if (notifyAfterLinkInstall) onPiLinkReminder(user.name, user.linkSubject.orEmpty())
                 onOpenChat(ChatRef(id, user.name, user.id, null))
                 onPiLinkConsumed()
             }
             !initialContactSlug.isNullOrBlank() -> vm.openContactSlug(initialContactSlug) { id, user ->
+                if (notifyAfterLinkInstall) onPiLinkReminder(user.name, user.linkSubject.orEmpty())
                 onOpenChat(ChatRef(id, user.name, user.id, null))
                 onPiLinkConsumed()
             }
