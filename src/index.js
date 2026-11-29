@@ -507,7 +507,9 @@ async function handle(request, env) {
     const users = [];
     if (byPhone && !seen.has(byPhone.id)) {
       seen.add(byPhone.id);
-      users.push(publicUser(byPhone));
+      const matchedUser = publicUser(byPhone);
+      delete matchedUser.phone;
+      users.push(matchedUser);
     }
     if (rq) {
       seen.add(rq.id);
