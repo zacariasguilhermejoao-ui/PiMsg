@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Build
@@ -69,7 +68,6 @@ private val business = listOf(
     MenuEntry("business", "PiMsg Business", "Organize a comunicação e as ferramentas do seu negócio."),
 )
 private val create = listOf(
-    MenuEntry("newstory", "Criar story"),
     MenuEntry("newgroup", "Criar grupo"),
 )
 private val app = listOf(
@@ -118,7 +116,6 @@ fun MenuSheet(
                 "business" -> Icon(Icons.Filled.Storefront, contentDescription = "PiMsg Business", tint = PiColors.White, modifier = Modifier.size(24.dp))
                 "settings" -> Icon(PiIcons.More, contentDescription = null, tint = PiColors.White, modifier = Modifier.size(24.dp))
                 "links" -> Icon(Icons.Filled.Link, contentDescription = "Meus links", tint = PiColors.White, modifier = Modifier.size(24.dp))
-                "newstory" -> Icon(Icons.Filled.AddAPhoto, contentDescription = null, tint = PiColors.White, modifier = Modifier.size(24.dp))
                 "newgroup" -> Icon(Icons.Filled.GroupAdd, contentDescription = null, tint = PiColors.White, modifier = Modifier.size(24.dp))
                 "qr" -> Icon(Icons.Filled.QrCode2, contentDescription = "Código QR", tint = PiColors.White, modifier = Modifier.size(24.dp))
                 "tools" -> Icon(Icons.Filled.Build, contentDescription = "Ferramentas", tint = PiColors.White, modifier = Modifier.size(24.dp))
