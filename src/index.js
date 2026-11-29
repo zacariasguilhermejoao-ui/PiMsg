@@ -378,7 +378,7 @@ async function handle(request, env) {
     const q = (url.searchParams.get("q") || "").trim();
     if (q.length < 2) return json({ users: [], groups: [] });
     // Aceita códigos colados com espaços ou hífen e ignora maiúsculas/minúsculas.
-    const up = q.replace(/[\\s-]/g, "").toUpperCase();
+    const up = q.replace(/[\s-]/g, "").toUpperCase();
     const byCode = await env.DB.prepare(
       `SELECT u.* FROM user_codes c JOIN users u ON u.id = c.user_id
        WHERE c.code = ? AND c.is_active = 1 AND u.status = 'active'
