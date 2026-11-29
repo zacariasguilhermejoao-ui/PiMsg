@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Storefront
@@ -148,6 +149,18 @@ fun MenuSheet(
         dragHandle = { BottomSheetDefaults.DragHandle(color = PiColors.GrayDark) },
     ) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())) {
+            val language = java.util.Locale.getDefault().language
+            val planLabel = when {
+                profilePlan.startsWith("business") -> "Business"
+                profilePlan.startsWith("pro") -> "Pro"
+                profilePlan.startsWith("plus") -> "Plus"
+                else -> when (language) {
+                    "en" -> "Free"
+                    "es" -> "Gratis"
+                    "fr" -> "Gratuit"
+                    else -> "Grátis"
+                }
+            }
             Box(Modifier.fillMaxWidth().height(190.dp)) {
                 if (profileCover != null) {
                     Image(profileCover.asImageBitmap(), contentDescription = "Capa do perfil",
@@ -156,6 +169,20 @@ fun MenuSheet(
                     Box(Modifier.fillMaxSize().background(PiColors.SurfaceHigh).clickable { view.playClick(); onPickCover() })
                 }
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.48f)))
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFDFF6E3))
+                        .clickable { view.playClick(); close { onItem("plans") } }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Color(0xFF238447), modifier = Modifier.size(14.dp))
+                    Text("Plano $planLabel", color = Color(0xFF176B35), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
                 IconButton(onClick = { view.playClick(); onPickCover() }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape)) {
                     Icon(Icons.Filled.PhotoCamera, contentDescription = "Alterar capa", tint = PiColors.White)
                 }
@@ -171,22 +198,9 @@ fun MenuSheet(
                         }
                     }
                     Text(profileName.ifBlank { "O meu perfil" }, color = PiColors.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Ver e editar perfil", color = PiColors.White, fontSize = 13.sp)
+                    Text("Ver e editar perfil", color = PiColors.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
             }
-                val language = java.util.Locale.getDefault().language
-                val planLabel = when { profilePlan.startsWith("business") -> "Business"; profilePlan.startsWith("pro") -> "Pro"; profilePlan.startsWith("plus") -> "Plus"; else -> when (language) {
-                    "en" -> "Free"
-                    "es" -> "Gratis"
-                    "fr" -> "Gratuit"
-                    else -> "Grátis"
-                } }
-                Text(
-                    "Plano $planLabel",
-                    color = androidx.compose.ui.graphics.Color(0xFF9BE7A5),
-                    fontSize = 12.sp,
-                    modifier = Modifier.clickable { view.playClick(); close { onItem("plans") } },
-                )
             if (hasMyStory) Entry(MenuEntry("mystory", "Ver o meu story"))
             Heading("A MINHA CONTA")
             account.forEach { Entry(it) }
