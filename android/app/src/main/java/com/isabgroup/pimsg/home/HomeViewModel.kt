@@ -319,13 +319,16 @@ class HomeViewModel : ViewModel() {
                 }
             } catch (e: Exception) {
                 if (requestId == searchRequestId) {
-                    _state.update {
-                        it.copy(
-                            results = emptyList(),
-                            groupResults = emptyList(),
-                            notice = "Não foi possível pesquisar agora. Verifica a Internet e tenta novamente."
-                        )
+                    val message = when (e) {
+                        is ApiException -> when (e.code) {
+                            401 -> "A sessão expirou. Entra novamente para pesquisar pessoas."
+                            404 -> "O serviço de pesquisa não está disponível. Atualiza o PiMsg e tenta novamente."
+                            429 -> "Fizeste muitas pesquisas seguidas. Aguarda um pouco e tenta novamente."
+                            else -> "A pesquisa falhou (erro ${e.code}). Tenta novamente."
+                        }
+                        else -> "Não foi possível ligar ao serviço de pesquisa. Verifica a Internet e tenta novamente."
                     }
+                    _state.update { it.copy(results = emptyList(), groupResults = emptyList(), notice = message) }
                 }
             }
         }
