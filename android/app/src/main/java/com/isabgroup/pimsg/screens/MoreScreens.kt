@@ -2147,7 +2147,7 @@ fun DesktopDevicesScreen(onBack: () -> Unit) {
     }
     LaunchedEffect(Unit) { refresh() }
     ScreenFrame("Dispositivos ligados", onBack) {
-        Text("Liga o PiMsg Web a um computador sem criar outra conta. A confirmação é feita sempre neste telemóvel.", color = PiColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(bottom = 16.dp))
+        Text("No computador, abre web.pimsg.tchilopop.com. Depois liga o PiMsg Web a partir deste telemóvel, sem criar outra conta.", color = PiColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(bottom = 16.dp))
         androidx.compose.material3.Button(
             onClick = { scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Lê o QR Code apresentado no computador").setBeepEnabled(false).setOrientationLocked(false)) },
             modifier = Modifier.fillMaxWidth(),
