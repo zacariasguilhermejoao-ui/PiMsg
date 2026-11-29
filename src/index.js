@@ -213,27 +213,29 @@ async function handle(request, env) {
     const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM desktop_pairings WHERE created_at > ?").bind(now - 3600000).first();
     if ((active?.n || 0) > 100) return fail(429, "muitas tentativas; tenta mais tarde");
     const pairId = crypto.randomUUID();
-    const token = "pmd_" + Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,"0")).join("");
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-    const tokenHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
-    await env.DB.prepare("INSERT INTO desktop_pairings (id, token_hash, created_at, expires_at) VALUES (?,?,?,?)")
-      .bind(pairId, tokenHash, now, now + 90000).run();
-    return json({ pair_id: pairId, token, expires_at: now + 90000, qr: "https://pimsg.tchilopop.com/desktop/pair#"+pairId+"."+token });
+    const qrToken = "pma_" + Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,"0")).join("");
+    const pollToken = "pmp_" + Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,"0")).join("");
+    const hash = async (value) => {
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+      return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
+    };
+    await env.DB.prepare("INSERT INTO desktop_pairings (id, token_hash, poll_token_hash, created_at, expires_at) VALUES (?,?,?,?,?)")
+      .bind(pairId, await hash(qrToken), await hash(pollToken), now, now + 90000).run();
+    return json({ pair_id: pairId, poll_token: pollToken, expires_at: now + 90000, qr: "https://pimsg.tchilopop.com/desktop/pair#"+pairId+"."+qrToken });
   }
   const pairStatus = path.match(/^\/v1\/desktop\/pair\/([0-9a-f-]{36})$/);
   if (pairStatus && method === "GET") {
-    const token = request.headers.get("x-pimsg-pair-token") || "";
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-    const tokenHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
+    const pollToken = request.headers.get("x-pimsg-poll-token") || "";
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pollToken));
+    const pollHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
     const row = await env.DB.prepare(
-      "SELECT p.expires_at, p.approved_at, p.claimed_at, s.revoked_at FROM desktop_pairings p LEFT JOIN desktop_sessions s ON s.pair_id = p.id WHERE p.id = ? AND p.token_hash = ?"
-    ).bind(pairStatus[1], tokenHash).first();
+      "SELECT p.expires_at, p.approved_at, p.claimed_at, p.session_token_once, s.revoked_at FROM desktop_pairings p LEFT JOIN desktop_sessions s ON s.pair_id = p.id WHERE p.id = ? AND p.poll_token_hash = ?"
+    ).bind(pairStatus[1], pollHash).first();
     if (!row || row.expires_at < Date.now()) return fail(410, "QR expirado; actualiza a página para gerar outro");
     if (!row.approved_at) return json({ status: "pending", expires_at: row.expires_at });
     if (row.revoked_at) return fail(410, "Esta sessão foi revogada");
-    // The QR can only be approved once, but the browser may safely retry polling
-    // until the short pairing window expires if a network response was lost.
-    return json({ status: "approved", token });
+    if (row.claimed_at || !row.session_token_once) return fail(410, "A sessão já foi recebida; actualiza a página se necessário");
+    return json({ status: "approved", token: row.session_token_once });
   }
 
   const me = await authenticate(request, env);
@@ -243,7 +245,7 @@ async function handle(request, env) {
     const pairId = typeof b.pair_id === "string" ? b.pair_id : "";
     const token = typeof b.token === "string" ? b.token : "";
     const deviceName = typeof b.device_name === "string" ? b.device_name.trim().slice(0,80) || "Computador" : "Computador";
-    if (!/^[0-9a-f-]{36}$/.test(pairId) || !token.startsWith("pmd_")) return fail(400, "QR inválido");
+    if (!/^[0-9a-f-]{36}$/.test(pairId) || !token.startsWith("pma_")) return fail(400, "QR inválido");
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
     const tokenHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
     const now = Date.now();
@@ -251,12 +253,24 @@ async function handle(request, env) {
     if (!pairing || pairing.expires_at < now || pairing.approved_at) return fail(410, "QR expirado ou já aprovado");
     const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM desktop_sessions WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?").bind(me.id, now).first();
     if ((active?.n || 0) >= 8) return fail(429, "Limite de 8 computadores ligados atingido");
+    const sessionToken = "pmd_" + Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,"0")).join("");
+    const sessionDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sessionToken));
+    const sessionHash = Array.from(new Uint8Array(sessionDigest), b => b.toString(16).padStart(2,"0")).join("");
     await env.DB.batch([
       env.DB.prepare("INSERT INTO desktop_sessions (id,pair_id,user_id,token_hash,device_name,created_at,last_seen_at,expires_at) VALUES (?,?,?,?,?,?,?,?)")
-        .bind(crypto.randomUUID(), pairId, me.id, tokenHash, deviceName, now, now, now + 90 * 86400000),
-      env.DB.prepare("UPDATE desktop_pairings SET approved_at = ? WHERE id = ? AND approved_at IS NULL").bind(now, pairId)
+        .bind(crypto.randomUUID(), pairId, me.id, sessionHash, deviceName, now, now, now + 90 * 86400000),
+      env.DB.prepare("UPDATE desktop_pairings SET approved_at = ?, session_token_once = ? WHERE id = ? AND approved_at IS NULL").bind(now, sessionToken, pairId)
     ]);
     return json({ ok: true, device_name: deviceName });
+  }
+  const pairClaim = path.match(/^\\/v1\\/desktop\\/pair\\/([0-9a-f-]{36})\\/claim$/);
+  if (pairClaim && method === "POST") {
+    const pollToken = request.headers.get("x-pimsg-poll-token") || "";
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pollToken));
+    const pollHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
+    const result = await env.DB.prepare("UPDATE desktop_pairings SET claimed_at = ?, session_token_once = NULL WHERE id = ? AND poll_token_hash = ? AND approved_at IS NOT NULL AND claimed_at IS NULL AND expires_at > ?")
+      .bind(Date.now(), pairClaim[1], pollHash, Date.now()).run();
+    return result.meta?.changes ? json({ ok: true }) : fail(410, "Sessão já recebida ou QR expirado");
   }
   if (path === "/v1/desktop/sessions" && method === "GET") {
     const result = await env.DB.prepare("SELECT id, device_name, created_at, last_seen_at, expires_at FROM desktop_sessions WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY last_seen_at DESC")
