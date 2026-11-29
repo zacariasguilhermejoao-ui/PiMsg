@@ -99,6 +99,8 @@ import com.isabgroup.pimsg.ui.playClick
 import com.isabgroup.pimsg.ui.piFieldColors
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
@@ -137,7 +139,6 @@ fun ProfileScreen(onBack: () -> Unit, onOpenChat: (ChatRef) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(true) }
-    var saving by remember { mutableStateOf(false) }
     var mediaUploading by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var bio by remember { mutableStateOf("") }
@@ -225,6 +226,29 @@ fun ProfileScreen(onBack: () -> Unit, onOpenChat: (ChatRef) -> Unit) {
         if (mediaUploading) return
         if (!Api.hasInternet(context)) { msg = "Precisas de Internet para alterar a fotografia de capa."; return }
         coverPicker.launch(arrayOf("image/*"))
+    }
+
+    var profileSaveJob by remember { mutableStateOf<Job?>(null) }
+    fun scheduleProfileSave(currentName: String, currentBio: String, currentShowPhone: Boolean, currentShowOnline: Boolean) {
+        profileSaveJob?.cancel()
+        profileSaveJob = scope.launch {
+            delay(650)
+            if (!Api.hasInternet(context)) {
+                msg = "Sem Internet. As alterações ainda não foram guardadas; liga-te à Internet e altera novamente."
+                return@launch
+            }
+            msg = "A guardar alterações..."
+            try {
+                Api.patch("/v1/me", JSONObject()
+                    .put("name", currentName)
+                    .put("bio", currentBio)
+                    .put("show_phone", currentShowPhone)
+                    .put("show_online_status", currentShowOnline))
+                msg = "Alterações guardadas."
+            } catch (_: Exception) {
+                msg = "Não foi possível guardar as alterações. Verifica a Internet e tenta novamente."
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -406,51 +430,12 @@ fun ProfileScreen(onBack: () -> Unit, onOpenChat: (ChatRef) -> Unit) {
             }
         }
 
-        Section("Fotografia de capa")
-        if (profileCoverBitmap != null) {
-            Image(
-                bitmap = profileCoverBitmap!!.asImageBitmap(),
-                contentDescription = "Fotografia de capa",
-                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp))
-                    .clickable { openCoverPicker() },
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            )
-        } else {
-            Box(
-                Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)).background(PiColors.SurfaceHigh)
-                    .clickable { openCoverPicker() },
-                contentAlignment = Alignment.Center,
-            ) { Text("Ainda não adicionaste uma fotografia de capa.", color = PiColors.TextSecondary, fontSize = 13.sp) }
-        }
-        PiButton(
-            if (mediaUploading) "A guardar fotografia..." else if (profileCoverKey == null) "Adicionar foto de capa" else "Alterar foto de capa",
-            { openCoverPicker() },
-            primary = false,
-            enabled = !mediaUploading,
-        )
-        if (profileCoverKey != null) {
-            TextButton(onClick = {
-                scope.launch {
-                    try {
-                        Api.patch("/v1/me/media", JSONObject().put("profile_cover_media_id", JSONObject.NULL))
-                        profileCoverKey = null
-                        profileCoverBitmap = null
-                        context.getSharedPreferences("pimsg_home_profile", Context.MODE_PRIVATE).edit().remove("profile_cover_key").apply()
-                        val cachedProfile = profileCache.getString("profile", null)?.let { JSONObject(it) } ?: JSONObject()
-                        cachedProfile.put("profile_cover_key", JSONObject.NULL)
-                        profileCache.edit().putString("profile", cachedProfile.toString()).apply()
-                        msg = "Fotografia de capa removida."
-                    } catch (_: Exception) { msg = "Não foi possível remover a fotografia de capa." }
-                }
-            }) { Text("Remover fotografia de capa", color = PiColors.Danger) }
-        }
-
         Section("Informações pessoais")
         OutlinedTextField(
-            shape = RoundedCornerShape(22.dp),value = name, onValueChange = { name = it.take(60) }, label = { Text("Nome") }, singleLine = true, colors = piFieldColors(), modifier = Modifier.fillMaxWidth())
+            shape = RoundedCornerShape(22.dp), value = name, onValueChange = { value -> name = value.take(60); scheduleProfileSave(name, bio, showPhone, showOnlineStatus) }, label = { Text("Nome") }, singleLine = true, colors = piFieldColors(), modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
-            shape = RoundedCornerShape(22.dp),value = bio, onValueChange = { bio = it.take(300) }, label = { Text("Biografia / apresentação") }, minLines = 3, supportingText = { Text("${bio.length}/300") }, colors = piFieldColors(), modifier = Modifier.fillMaxWidth())
+            shape = RoundedCornerShape(22.dp), value = bio, onValueChange = { value -> bio = value.take(300); scheduleProfileSave(name, bio, showPhone, showOnlineStatus) }, label = { Text("Biografia / apresentação") }, minLines = 3, supportingText = { Text("${bio.length}/300") }, colors = piFieldColors(), modifier = Modifier.fillMaxWidth())
 
         Section("E-mail e verificação")
         OutlinedTextField(
@@ -596,10 +581,7 @@ fun ProfileScreen(onBack: () -> Unit, onOpenChat: (ChatRef) -> Unit) {
             }
             Switch(checked = showOnlineStatus, onCheckedChange = { enabled ->
                 showOnlineStatus = enabled
-                scope.launch {
-                    runCatching { Api.patch("/v1/me", JSONObject().put("name", name).put("bio", bio).put("show_phone", showPhone).put("show_online_status", enabled)) }
-                        .onFailure { msg = "Não foi possível guardar a privacidade." }
-                }
+                scheduleProfileSave(name, bio, showPhone, enabled)
             }, colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = PiColors.White, uncheckedThumbColor = PiColors.Gray, uncheckedTrackColor = PiColors.SurfaceHigh))
         }
         Spacer(Modifier.height(10.dp))
@@ -609,7 +591,7 @@ fun ProfileScreen(onBack: () -> Unit, onOpenChat: (ChatRef) -> Unit) {
                 Text(phoneContact ?: if (phoneVerified) "Número confirmado" else "Nenhum contacto adicionado.", color = PiColors.Gray, fontSize = 13.sp)
             }
             Switch(
-                checked = showPhone, onCheckedChange = { showPhone = it }, enabled = phoneVerified || !phoneContact.isNullOrBlank(),
+                checked = showPhone, onCheckedChange = { enabled -> showPhone = enabled; scheduleProfileSave(name, bio, enabled, showOnlineStatus) }, enabled = phoneVerified || !phoneContact.isNullOrBlank(),
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.Black, checkedTrackColor = PiColors.White,
                     uncheckedThumbColor = PiColors.Gray, uncheckedTrackColor = PiColors.SurfaceHigh,
@@ -620,21 +602,6 @@ fun ProfileScreen(onBack: () -> Unit, onOpenChat: (ChatRef) -> Unit) {
         Spacer(Modifier.height(12.dp))
         PiButton("Ver como os outros veem o meu perfil", { previewOpen = true }, primary = false)
         Spacer(Modifier.height(12.dp))
-        PiButton("Guardar alterações", {
-            scope.launch {
-                saving = true
-                try {
-                    val body = JSONObject()
-                        .put("name", name)
-                        .put("bio", bio)
-                        .put("show_phone", showPhone)
-                        .put("show_online_status", showOnlineStatus)
-                    Api.patch("/v1/me", body)
-                    msg = "Perfil guardado com sucesso."
-                } catch (e: Exception) { msg = "Não foi possível guardar. Verifique as ligações e tente novamente." }
-                saving = false
-            }
-        }, enabled = name.isNotBlank() && !saving)
         msg?.let { Text(it, color = PiColors.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp)) }
         Spacer(Modifier.height(24.dp))
     }
@@ -670,61 +637,6 @@ fun ProfileScreen(onBack: () -> Unit, onOpenChat: (ChatRef) -> Unit) {
                         msg = "Fotografia atualizada."
                     } catch (_: Exception) {
                         msg = "Não foi possível atualizar a fotografia. Verifique a ligação e tente novamente."
-                    } finally {
-                        mediaUploading = false
-                    }
-                }
-            },
-        )
-    }
-    coverCropSource?.let { source ->
-        ImageCropDialog(
-            bitmap = source,
-            aspectRatio = 16f / 9f,
-            title = "Ajustar fotografia de capa",
-            onDismiss = { coverCropSource = null },
-            onConfirm = { cropped ->
-                coverCropSource = null
-                scope.launch {
-                    mediaUploading = true
-                    msg = "A guardar fotografia de capa..."
-                    try {
-                        // Prepara a cópia local antes do envio; não precisamos de voltar a
-                        // descarregar a mesma imagem do servidor para mostrar a pré-visualização.
-                        val coverBytes = ByteArrayOutputStream().use { out ->
-                            if (!cropped.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
-                                throw IllegalStateException("Não foi possível preparar a fotografia.")
-                            }
-                            out.toByteArray()
-                        }
-                        if (coverBytes.isEmpty()) throw IllegalStateException("A fotografia ficou vazia.")
-                        val uploaded = uploadBitmap(context, cropped, "profile-cover.jpg")
-                        Api.patch("/v1/me/media", JSONObject().put("profile_cover_media_id", uploaded.id))
-
-                        // A associação no servidor já foi confirmada. A cache local é secundária:
-                        // uma falha de escrita no telemóvel não deve declarar o envio como falhado.
-                        profileCoverKey = uploaded.id
-                        profileCoverBitmap = cropped
-                        runCatching {
-                            PiMsgMedia.store(context, uploaded.id, "image/jpeg", "profile-cover", coverBytes)
-                        }
-                        context.getSharedPreferences("pimsg_home_profile", Context.MODE_PRIVATE)
-                            .edit().putString("profile_cover_key", uploaded.id).apply()
-                        val cachedProfile = profileCache.getString("profile", null)?.let { JSONObject(it) } ?: JSONObject()
-                        cachedProfile.put("profile_cover_key", uploaded.id)
-                        profileCache.edit().putString("profile", cachedProfile.toString()).apply()
-                        msg = "Fotografia de capa actualizada."
-                    } catch (e: com.isabgroup.pimsg.data.ApiException) {
-                        android.util.Log.e("PiMsgCover", "Falha API ao guardar capa (HTTP ${e.code}): ${e.message}", e)
-                        msg = when (e.code) {
-                            401 -> "A sessão expirou. Entra novamente e tenta guardar a fotografia."
-                            413 -> "A fotografia ultrapassa o espaço disponível ou o limite permitido."
-                            400 -> "O servidor recusou esta fotografia. Escolhe outra imagem JPG ou PNG."
-                            else -> "Não foi possível guardar a fotografia (erro ${e.code}). Tenta novamente."
-                        }
-                    } catch (e: Exception) {
-                        android.util.Log.e("PiMsgCover", "Falha ao guardar fotografia de capa", e)
-                        msg = "Não foi possível guardar a fotografia de capa. ${e.message ?: "Tenta novamente."}"
                     } finally {
                         mediaUploading = false
                     }
