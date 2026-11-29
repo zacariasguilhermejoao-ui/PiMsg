@@ -222,7 +222,7 @@ async function handle(request, env) {
   }
   const pairStatus = path.match(/^\/v1\/desktop\/pair\/([0-9a-f-]{36})$/);
   if (pairStatus && method === "GET") {
-    const token = url.searchParams.get("token") || "";
+    const token = request.headers.get("x-pimsg-pair-token") || "";
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
     const tokenHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
     const row = await env.DB.prepare(
