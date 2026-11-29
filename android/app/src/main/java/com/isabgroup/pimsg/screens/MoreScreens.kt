@@ -1436,23 +1436,23 @@ fun LinksScreen(onBack: () -> Unit) {
             Box(Modifier.size(42.dp).background(PiColors.SurfaceHigh, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.Link, contentDescription = "Links personalizados", tint = PiColors.Gray, modifier = Modifier.size(22.dp))
             }
-            Text("Cria um link para cada produto ou assunto. Quando alguém o abre e gera o código, o PiMsg avisa-te e já ficas a saber do que se trata.", color = PiColors.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f).padding(start = 12.dp))
+            Text("Cria um link para cada produto ou assunto. Quando alguém o abre e gera o código, o PiMsg avisa-te e já ficas a saber do que se trata.", color = PiColors.TextSecondary, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.weight(1f).padding(start = 12.dp))
         }
         if (linkReplyRemaining != null) {
             Column(Modifier.fillMaxWidth().background(PiColors.Surface, androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).padding(14.dp)) {
-                Text("Respostas através dos seus links", color = PiColors.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Text("$linkReplyUsed / 500 respostas utilizadas este mês", color = PiColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
-                androidx.compose.material3.LinearProgressIndicator(progress = { (linkReplyUsed / 500f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = PiColors.White, trackColor = PiColors.SurfaceHigh)
-                Text(if ((linkReplyRemaining ?: 1) == 0) "Limite atingido. Poderá responder novamente e criar links no dia 1, às 00h00 (hora de Angola), ou ativar o Pro." else "As conversas normais continuam disponíveis. O limite renova no dia 1, às 00h00 (hora de Angola).", color = if ((linkReplyRemaining ?: 1) == 0) PiColors.Danger else PiColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                Text("Respostas através dos seus links", color = PiModelText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("$linkReplyUsed / 500 respostas utilizadas este mês", color = PiModelSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+                androidx.compose.material3.LinearProgressIndicator(progress = { (linkReplyUsed / 500f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = PiModelLink, trackColor = PiModelElevated)
+                Text(if ((linkReplyRemaining ?: 1) == 0) "Limite atingido. Poderá responder novamente e criar links no dia 1, às 00h00 (hora de Angola), ou ativar o Pro." else "As conversas normais continuam disponíveis. O limite renova no dia 1, às 00h00 (hora de Angola).", color = if ((linkReplyRemaining ?: 1) == 0) PiColors.Danger else PiColors.TextSecondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 10.dp))
             }
             Spacer(Modifier.height(12.dp))
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(24.dp))
         Column(
-            Modifier.fillMaxWidth().background(PiColors.Surface, RoundedCornerShape(16.dp))
-                .border(1.dp, PiColors.GrayDark, RoundedCornerShape(16.dp))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().background(PiModelCard, RoundedCornerShape(20.dp))
+                .border(1.dp, PiModelBorder, RoundedCornerShape(20.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
         OutlinedTextField(
             shape = RoundedCornerShape(22.dp),value = subject, onValueChange = { subject = it.take(80) }, label = { Text("Assunto ou produto") }, singleLine = true, colors = piFieldColors(), modifier = Modifier.fillMaxWidth())
@@ -1470,7 +1470,7 @@ fun LinksScreen(onBack: () -> Unit) {
             )
             TextButton(onClick = { imageMediaId = null; imagePreview = null }) { Text("Remover imagem", color = PiColors.Danger) }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(16.dp))
         PiButton("Criar link", {
             scope.launch {
                 try {
@@ -1482,6 +1482,7 @@ fun LinksScreen(onBack: () -> Unit) {
         msg?.let { Text(it, color = PiColors.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp)) }
         }
 
+        Spacer(Modifier.height(24.dp))
         Section("OS MEUS LINKS")
         if (links.isEmpty()) {
             Column(Modifier.fillMaxWidth().background(PiColors.Surface, RoundedCornerShape(14.dp)).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1499,12 +1500,12 @@ fun LinksScreen(onBack: () -> Unit) {
                 links.forEachIndexed { index, l ->
                     Column(Modifier.fillMaxWidth().padding(15.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(l.subject, color = PiColors.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            Text("${l.opens} aberturas", color = PiColors.TextSecondary, fontSize = 11.sp)
+                            Text(l.subject, color = PiModelText, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text("${l.opens} aberturas", color = PiModelMuted, fontSize = 13.sp)
                         }
-                        Text(l.url, color = PiColors.TextSecondary, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 6.dp))
+                        Text(l.url, color = PiModelSecondary, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 6.dp))
                         if (l.imageMediaId != null) {
-                            Text("Fotografia personalizada", color = PiColors.Gray, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+                            Text("Fotografia personalizada", color = PiModelMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
                         }
                         Row(
                             Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -1514,7 +1515,7 @@ fun LinksScreen(onBack: () -> Unit) {
                             TextButton(onClick = { copy(context, "link", l.url); msg = "Link copiado." }) {
                                 Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = PiColors.Gray, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text("Copiar", color = PiColors.TextSecondary, fontSize = 12.sp)
+                                Text("Copiar", color = PiModelSecondary, fontSize = 14.sp)
                             }
                             TextButton(onClick = {
                                 val send = Intent(Intent.ACTION_SEND).setType("text/plain")
@@ -1523,12 +1524,12 @@ fun LinksScreen(onBack: () -> Unit) {
                             }) {
                                 Icon(Icons.Filled.Share, contentDescription = null, tint = PiColors.Gray, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text("Partilhar", color = PiColors.TextSecondary, fontSize = 12.sp)
+                                Text("Partilhar", color = PiModelSecondary, fontSize = 14.sp)
                             }
                             TextButton(onClick = { scope.launch { runCatching { Api.delete("/v1/links/${l.id}") }; load() } }) {
                                 Icon(Icons.Filled.Delete, contentDescription = null, tint = PiColors.Gray, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text("Apagar", color = PiColors.TextSecondary, fontSize = 12.sp)
+                                Text("Apagar", color = PiModelSecondary, fontSize = 14.sp)
                             }
                         }
                     }
