@@ -689,20 +689,42 @@ fun ProfileScreen(onBack: () -> Unit, onOpenChat: (ChatRef) -> Unit) {
                     mediaUploading = true
                     msg = "A guardar fotografia de capa..."
                     try {
+                        // Prepara a cópia local antes do envio; não precisamos de voltar a
+                        // descarregar a mesma imagem do servidor para mostrar a pré-visualização.
+                        val coverBytes = ByteArrayOutputStream().use { out ->
+                            if (!cropped.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
+                                throw IllegalStateException("Não foi possível preparar a fotografia.")
+                            }
+                            out.toByteArray()
+                        }
+                        if (coverBytes.isEmpty()) throw IllegalStateException("A fotografia ficou vazia.")
                         val uploaded = uploadBitmap(context, cropped, "profile-cover.jpg")
                         Api.patch("/v1/me/media", JSONObject().put("profile_cover_media_id", uploaded.id))
-                        val downloaded = Api.download("/v1/media/${uploaded.id}")
-                        val cached = PiMsgMedia.store(context, uploaded.id, downloaded.mime, "profile-cover", downloaded.bytes)
+
+                        // A associação no servidor já foi confirmada. A cache local é secundária:
+                        // uma falha de escrita no telemóvel não deve declarar o envio como falhado.
                         profileCoverKey = uploaded.id
-                        profileCoverBitmap = BitmapFactory.decodeFile(cached.absolutePath)
+                        profileCoverBitmap = cropped
+                        runCatching {
+                            PiMsgMedia.store(context, uploaded.id, "image/jpeg", "profile-cover", coverBytes)
+                        }
                         context.getSharedPreferences("pimsg_home_profile", Context.MODE_PRIVATE)
                             .edit().putString("profile_cover_key", uploaded.id).apply()
                         val cachedProfile = profileCache.getString("profile", null)?.let { JSONObject(it) } ?: JSONObject()
                         cachedProfile.put("profile_cover_key", uploaded.id)
                         profileCache.edit().putString("profile", cachedProfile.toString()).apply()
                         msg = "Fotografia de capa actualizada."
-                    } catch (_: Exception) {
-                        msg = "Não foi possível guardar a fotografia de capa. Verifique a ligação e tente novamente."
+                    } catch (e: com.isabgroup.pimsg.data.ApiException) {
+                        android.util.Log.e("PiMsgCover", "Falha API ao guardar capa (HTTP ${e.code}): ${e.message}", e)
+                        msg = when (e.code) {
+                            401 -> "A sessão expirou. Entra novamente e tenta guardar a fotografia."
+                            413 -> "A fotografia ultrapassa o espaço disponível ou o limite permitido."
+                            400 -> "O servidor recusou esta fotografia. Escolhe outra imagem JPG ou PNG."
+                            else -> "Não foi possível guardar a fotografia (erro ${e.code}). Tenta novamente."
+                        }
+                    } catch (e: Exception) {
+                        android.util.Log.e("PiMsgCover", "Falha ao guardar fotografia de capa", e)
+                        msg = "Não foi possível guardar a fotografia de capa. ${e.message ?: "Tenta novamente."}"
                     } finally {
                         mediaUploading = false
                     }
