@@ -191,12 +191,28 @@ fun ProfileScreen(onBack: () -> Unit, onOpenChat: (ChatRef) -> Unit) {
         }
     }
     val coverPicker = androidx.activity.compose.rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) scope.launch {
-            val selected = runCatching { decodeBitmapUri(context.contentResolver, uri) }.getOrNull()
-            if (selected == null) msg = "Não foi possível abrir esta fotografia de capa."
-            else coverCropSource = selected
+            // OpenDocument permite conservar a autorização de leitura do provider escolhido.
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            val result = runCatching { decodeBitmapUri(context.contentResolver, uri) }
+            val selected = result.getOrNull()
+            if (selected == null) {
+                val mime = context.contentResolver.getType(uri) ?: "formato desconhecido"
+                android.util.Log.e("PiMsgCover", "Falha ao descodificar imagem de capa; mime=$mime", result.exceptionOrNull())
+                msg = if (mime.equals("image/heic", true) || mime.equals("image/heif", true)) {
+                    "Este formato de fotografia não é compatível com este Android. Escolhe uma imagem JPG ou PNG."
+                } else {
+                    "Não foi possível ler esta fotografia ($mime). Experimenta uma imagem JPG ou PNG."
+                }
+            } else {
+                coverCropSource = selected
+            }
         }
     }
 
@@ -208,7 +224,7 @@ fun ProfileScreen(onBack: () -> Unit, onOpenChat: (ChatRef) -> Unit) {
     fun openCoverPicker() {
         if (mediaUploading) return
         if (!Api.hasInternet(context)) { msg = "Precisas de Internet para alterar a fotografia de capa."; return }
-        coverPicker.launch("image/*")
+        coverPicker.launch(arrayOf("image/*"))
     }
 
     LaunchedEffect(Unit) {
