@@ -38,7 +38,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.OutlinedTextField
@@ -707,21 +706,44 @@ fun HomeScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(Modifier.size(58.dp).clickable {
-                    pickStory.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                }, contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
-                        Icon(
-                            androidx.compose.material.icons.Icons.Filled.PhotoCamera,
-                            contentDescription = "Criar story",
-                            tint = PiColors.White,
-                            modifier = Modifier.size(54.dp),
-                        )
+                Box(
+                    Modifier.size(52.dp).clickable {
+                        pickStory.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(46.dp).border(2.dp, Color(0xFFB7E4C7), CircleShape).padding(3.dp)
+                            .clip(CircleShape).background(PiColors.Surface),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val avatar = ownProfileAvatar
+                        if (avatar != null) {
+                            Image(
+                                bitmap = avatar.asImageBitmap(),
+                                contentDescription = "Criar story",
+                                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                                contentScale = ContentScale.Crop,
+                            )
+                        } else {
+                            Icon(
+                                androidx.compose.material.icons.Icons.Filled.Person,
+                                contentDescription = "Criar story",
+                                tint = PiColors.TextSecondary,
+                                modifier = Modifier.size(23.dp),
+                            )
+                        }
+                    }
+                    Box(
+                        Modifier.align(Alignment.BottomEnd).size(18.dp).clip(CircleShape)
+                            .background(Color(0xFFB7E4C7)).border(1.5.dp, PiColors.Background, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Icon(
                             androidx.compose.material.icons.Icons.Filled.Add,
                             contentDescription = null,
-                            tint = PiColors.White,
-                            modifier = Modifier.align(Alignment.TopStart).size(17.dp),
+                            tint = Color(0xFF17251D),
+                            modifier = Modifier.size(14.dp),
                         )
                     }
                 }
