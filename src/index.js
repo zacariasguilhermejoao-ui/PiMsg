@@ -58,9 +58,20 @@ async function verifyFirebaseToken(token, env) {
 async function authenticate(request, env) {
   const auth = request.headers.get("authorization") || "";
   if (!auth.startsWith("Bearer ")) return null;
+  const bearer = auth.slice(7);
+  if (bearer.startsWith("pmd_")) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(bearer));
+    const tokenHash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+    const session = await env.DB.prepare(
+      "SELECT u.* FROM desktop_sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ? AND u.status = 'active'"
+    ).bind(tokenHash, Date.now()).first();
+    if (!session) return null;
+    await env.DB.prepare("UPDATE desktop_sessions SET last_seen_at = ? WHERE token_hash = ?").bind(Date.now(), tokenHash).run();
+    return session;
+  }
   let claims;
   try {
-    claims = await verifyFirebaseToken(auth.slice(7), env);
+    claims = await verifyFirebaseToken(bearer, env);
   } catch (err) {
     // Motivo visível nos logs do Cloudflare (nunca regista o token).
     console.error(JSON.stringify({ msg: "token recusado", reason: String(err?.message || err), expected_project: env.FIREBASE_PROJECT_ID || null }));
@@ -195,8 +206,71 @@ async function handle(request, env) {
   const publicResponse = await handlePublic(request, env);
   if (publicResponse) return publicResponse;
 
+  // Pairing QR lifecycle: the browser creates a short-lived code, Android approves it.
+  if (path === "/v1/desktop/pair/start" && method === "POST") {
+    const now = Date.now();
+    await env.DB.prepare("DELETE FROM desktop_pairings WHERE expires_at < ? OR claimed_at IS NOT NULL").bind(now - 86400000).run();
+    const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM desktop_pairings WHERE created_at > ?").bind(now - 3600000).first();
+    if ((active?.n || 0) > 100) return fail(429, "muitas tentativas; tenta mais tarde");
+    const pairId = crypto.randomUUID();
+    const token = "pmd_" + Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,"0")).join("");
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+    const tokenHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
+    await env.DB.prepare("INSERT INTO desktop_pairings (id, token_hash, created_at, expires_at) VALUES (?,?,?,?)")
+      .bind(pairId, tokenHash, now, now + 90000).run();
+    return json({ pair_id: pairId, token, expires_at: now + 90000, qr: "https://pimsg.tchilopop.com/desktop/pair#"+pairId+"."+token });
+  }
+  const pairStatus = path.match(/^\/v1\/desktop\/pair\/([0-9a-f-]{36})$/);
+  if (pairStatus && method === "GET") {
+    const token = url.searchParams.get("token") || "";
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+    const tokenHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
+    const row = await env.DB.prepare(
+      "SELECT p.expires_at, p.approved_at, p.claimed_at, s.revoked_at FROM desktop_pairings p LEFT JOIN desktop_sessions s ON s.pair_id = p.id WHERE p.id = ? AND p.token_hash = ?"
+    ).bind(pairStatus[1], tokenHash).first();
+    if (!row || row.expires_at < Date.now()) return fail(410, "QR expirado; actualiza a página para gerar outro");
+    if (!row.approved_at) return json({ status: "pending", expires_at: row.expires_at });
+    if (row.claimed_at || row.revoked_at) return fail(410, "Este QR já foi utilizado ou revogado");
+    const claimed = await env.DB.prepare("UPDATE desktop_pairings SET claimed_at = ? WHERE id = ? AND claimed_at IS NULL AND expires_at > ?")
+      .bind(Date.now(), pairStatus[1], Date.now()).run();
+    if (!claimed.meta?.changes) return fail(410, "Este QR já foi utilizado");
+    return json({ status: "approved", token });
+  }
+
   const me = await authenticate(request, env);
   if (!me) return fail(401, "nao autenticado");
+  if (path === "/v1/desktop/pair/approve" && method === "POST") {
+    const b = await request.json().catch(() => ({}));
+    const pairId = typeof b.pair_id === "string" ? b.pair_id : "";
+    const token = typeof b.token === "string" ? b.token : "";
+    const deviceName = typeof b.device_name === "string" ? b.device_name.trim().slice(0,80) || "Computador" : "Computador";
+    if (!/^[0-9a-f-]{36}$/.test(pairId) || !token.startsWith("pmd_")) return fail(400, "QR inválido");
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+    const tokenHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
+    const now = Date.now();
+    const pairing = await env.DB.prepare("SELECT id, expires_at, approved_at FROM desktop_pairings WHERE id = ? AND token_hash = ?").bind(pairId, tokenHash).first();
+    if (!pairing || pairing.expires_at < now || pairing.approved_at) return fail(410, "QR expirado ou já aprovado");
+    const active = await env.DB.prepare("SELECT COUNT(*) AS n FROM desktop_sessions WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?").bind(me.id, now).first();
+    if ((active?.n || 0) >= 8) return fail(429, "Limite de 8 computadores ligados atingido");
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO desktop_sessions (id,pair_id,user_id,token_hash,device_name,created_at,last_seen_at,expires_at) VALUES (?,?,?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(), pairId, me.id, tokenHash, deviceName, now, now, now + 90 * 86400000),
+      env.DB.prepare("UPDATE desktop_pairings SET approved_at = ? WHERE id = ? AND approved_at IS NULL").bind(now, pairId)
+    ]);
+    return json({ ok: true, device_name: deviceName });
+  }
+  if (path === "/v1/desktop/sessions" && method === "GET") {
+    const result = await env.DB.prepare("SELECT id, device_name, created_at, last_seen_at, expires_at FROM desktop_sessions WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY last_seen_at DESC")
+      .bind(me.id, Date.now()).all();
+    return json({ devices: result.results || [] });
+  }
+  const desktopSession = path.match(/^\/v1\/desktop\/sessions\/([0-9a-f-]{36})$/);
+  if (desktopSession && method === "DELETE") {
+    const result = await env.DB.prepare("UPDATE desktop_sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL")
+      .bind(Date.now(), desktopSession[1], me.id).run();
+    return json({ ok: !!result.meta?.changes });
+  }
+
   if (me.blocked) {
     if (me.blocked === "signup_rate_limited") return fail(429, "limite de criacao de contas nesta rede; tente mais tarde");
     const until = me.status_until ? new Date(me.status_until).toLocaleString("pt-PT", { timeZone: "Africa/Luanda" }) : null;
