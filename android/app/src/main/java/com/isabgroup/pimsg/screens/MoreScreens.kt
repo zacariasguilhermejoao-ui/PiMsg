@@ -1813,6 +1813,17 @@ fun PlansScreen(onBack: () -> Unit) {
     }
     DisposableEffect(billingManager) { onDispose { billingManager?.close() } }
 
+    // Evita deixar os planos presos indefinidamente se o serviço Play Billing não responder.
+    LaunchedEffect(productsLoading) {
+        if (productsLoading) {
+            kotlinx.coroutines.delay(15_000L)
+            if (productsLoading) {
+                productsLoading = false
+                purchaseMessage = "A Google Play demorou demasiado tempo a responder. Verifica a Play Store e tenta carregar os planos novamente."
+            }
+        }
+    }
+
     val selected = PiMsgPlanCatalog.firstOrNull { it.id == selectedPlan }
     val selectedProduct = selectedBillingProduct?.let { products[it] }
     val selectedPrice = selectedProduct?.subscriptionOfferDetails?.firstOrNull()?.pricingPhases?.pricingPhaseList?.lastOrNull()?.formattedPrice
@@ -1855,9 +1866,20 @@ fun PlansScreen(onBack: () -> Unit) {
                     }
                     if (!productsLoading && products.isEmpty()) {
                         TextButton(
-                            onClick = { purchaseMessage = null; productsLoading = true; billingManager?.refreshProducts() },
+                            onClick = {
+                                purchaseMessage = "A tentar ligar à Google Play…"
+                                productsLoading = true
+                                billingManager?.refreshProducts()
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("Tentar carregar os planos novamente", color = PiModelLink) }
+                    }
+                    if (productsLoading) {
+                        androidx.compose.material3.LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                            color = PiModelLink,
+                            trackColor = PiModelElevated
+                        )
                     }
                     Row(Modifier.fillMaxWidth().padding(bottom = 24.dp), horizontalArrangement = Arrangement.Center) {
                         Row(Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(PiModelElevated).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
