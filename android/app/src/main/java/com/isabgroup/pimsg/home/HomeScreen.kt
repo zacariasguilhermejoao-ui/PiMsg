@@ -224,6 +224,7 @@ fun HomeScreen(
     onOpenChat: (ChatRef) -> Unit,
     onOpenStories: (List<StoryItem>) -> Unit,
     onNavigate: (String) -> Unit,
+    openMenuOnStart: Boolean = false,
     initialContactCode: String? = null,
     initialContactSlug: String? = null,
     initialGroupCode: String? = null,
@@ -239,6 +240,7 @@ fun HomeScreen(
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var menuOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(openMenuOnStart) { if (openMenuOnStart) menuOpen = true }
     var joinTarget by remember { mutableStateOf<GroupItem?>(null) }
     var profileTarget by remember { mutableStateOf<UserItem?>(null) }
     var publicProfile by remember { mutableStateOf<JSONObject?>(null) }
