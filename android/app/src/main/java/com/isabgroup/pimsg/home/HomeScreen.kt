@@ -635,8 +635,7 @@ fun HomeScreen(
                             androidx.compose.material.icons.Icons.Filled.Add,
                             contentDescription = null,
                             tint = PiColors.White,
-                            modifier = Modifier.align(Alignment.TopStart).size(17.dp)
-                                .background(PiColors.Background, CircleShape),
+                            modifier = Modifier.align(Alignment.TopStart).size(17.dp),
                         )
                     }
                 }
@@ -650,7 +649,7 @@ fun HomeScreen(
         Image(
             painterResource(R.drawable.pimsg_logo), contentDescription = "PiMsg",
             modifier = Modifier.align(Alignment.CenterHorizontally)
-                .padding(top = if (otherStories.isEmpty()) 14.dp else 6.dp, bottom = 6.dp).height(26.dp),
+                .padding(top = if (otherStories.isEmpty()) 14.dp else 6.dp, bottom = if (otherStories.isEmpty()) 14.dp else 6.dp).height(26.dp),
         )
         if (otherStories.isNotEmpty()) {
             Row(
