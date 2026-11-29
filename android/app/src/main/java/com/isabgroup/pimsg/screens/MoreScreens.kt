@@ -1097,7 +1097,7 @@ fun AccessibilityScreen(onBack: () -> Unit, onLargeTextChanged: (Boolean) -> Uni
 
 // ---------------------------------------------------------------- Definições
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onSignOut: () -> Unit, onSecurity: () -> Unit, onStorageData: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onSignOut: () -> Unit, onSecurity: () -> Unit, onStorageData: () -> Unit, onDevices: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var blocked by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
@@ -1236,6 +1236,14 @@ fun SettingsScreen(onBack: () -> Unit, onSignOut: () -> Unit, onSecurity: () -> 
             }, colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = PiColors.White))
         }
 
+        Section("Dispositivos")
+        Row(Modifier.fillMaxWidth().clickable { onDevices() }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.QrCode2, contentDescription = null, tint = PiColors.Gray, modifier = Modifier.size(24.dp))
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text("Dispositivos ligados", color = PiColors.White, fontSize = 16.sp)
+                Text("Liga ou desliga computadores com o QR Code", color = PiColors.TextSecondary, fontSize = 12.sp)
+            }
+        }
         Section("Segurança")
         Text("Segurança da conta", color = PiColors.White, fontSize = 16.sp,
             modifier = Modifier.fillMaxWidth().clickable { onSecurity() }.padding(vertical = 12.dp))
