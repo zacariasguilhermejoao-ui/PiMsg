@@ -2,6 +2,7 @@
 import { pushToUsers } from "./push.js";
 
 const PLAY_URL = "https://play.google.com/store/apps/details?id=com.pimsg.isabstudio";
+const APK_URL = "https://github.com/zacariasguilhermejoao-ui/PiMsg/releases/download/android-latest/app-release.apk";
 const LEGAL_VERSION = "1.3";
 const LEGAL_DATE = "27 de novembro de 2026";
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -162,7 +163,7 @@ async function groupPage(env, groupCode) {
   ).bind(groupCode.toUpperCase()).first();
   if (!g) return html("Grupo não encontrado", `<h1>Grupo não encontrado</h1><p>O link pode estar errado ou o grupo já não existe.</p>`, 404);
   const c = esc(groupCode.toUpperCase());
-  return html(g.name, `<h1>${esc(g.name)}</h1><p>${g.description ? esc(g.description) + " " : ""}<span class="muted">${g.members} membro${g.members === 1 ? "" : "s"}</span></p><div class="card"><p>Código de convite</p><div class="code" id="cd">${c}</div><button class="btn g" onclick="copyCode('cd',this)">Copiar código</button><a class="btn w" href="${PLAY_URL}&referrer=${encodeURIComponent(`pimsg_type=group&pimsg_code=${groupCode.toUpperCase()}`)}">Baixar na Play Store</a></div><h2>Como entrar</h2>${steps}${COPY_JS}`);
+  return html(g.name, `<h1>${esc(g.name)}</h1><p>${g.description ? esc(g.description) + " " : ""}<span class="muted">${g.members} membro${g.members === 1 ? "" : "s"}</span></p><div class="card"><p>Código de convite</p><div class="code" id="cd">${c}</div><button class="btn g" onclick="copyCode('cd',this)">Copiar código</button><a class="btn w" href="${PLAY_URL}&referrer=${encodeURIComponent(`pimsg_type=group&pimsg_code=${groupCode.toUpperCase()}`)}">Baixar na Play Store</a><a class="btn g" href="${APK_URL}">Baixar APK diretamente</a></div><h2>Como entrar</h2>${steps}${COPY_JS}`);
 }
 
 async function linkPage(env, slug) {
@@ -175,7 +176,7 @@ async function linkPage(env, slug) {
   await env.DB.prepare("UPDATE contact_links SET opens_count = opens_count + 1 WHERE slug = ?").bind(slug).run();
   const avatar = l.avatar_key ? `<img class="avatar" src="/public-media/${encodeURIComponent(l.avatar_key)}" alt="Fotografia de ${esc(l.display_name)}">` : "";
   const photo = l.image_media_id ? `<img class="link-photo" src="/public-media/${encodeURIComponent(l.image_media_id)}" alt="Imagem de ${esc(l.subject)}">` : "";
-  return html(l.display_name, `<div class="profile">${avatar}<h1>Converse com ${esc(l.display_name)}</h1></div><p>Assunto: <b>${esc(l.subject)}</b></p>${photo}${l.intro_text ? `<p>${esc(l.intro_text)}</p>` : ""}<div class="card" id="box"><p>Escreva o seu nome para gerar o código de conversa.</p><input id="n" placeholder="O seu nome" maxlength="60" autocomplete="name"><button class="btn w" id="go">Gerar código</button><p id="e" class="err"></p></div><h2>Como falar</h2>${steps}${COPY_JS}<script>document.getElementById('go').onclick=function(){var n=document.getElementById('n').value.trim(),e=document.getElementById('e');if(n.length<2){e.textContent='Escreva o seu nome.';return}fetch('/u/${slug}/request',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:n})}).then(function(r){return r.json()}).then(function(j){if(!j.code){e.textContent=j.error||'Não foi possível gerar o código.';return}document.getElementById('box').innerHTML='<p>O seu código de conversa</p><div class="code" id="cd">'+j.code+'</div><button class="btn g" onclick="copyCode(\\'cd\\',this)">Copiar código</button><a class="btn w" href="${PLAY_URL}&referrer='+encodeURIComponent('pimsg_type=contact&pimsg_code='+j.code)+'">Baixar na Play Store</a><p class="muted">O código vale por 7 dias.</p>'}).catch(function(){e.textContent='Não foi possível gerar o código.'})}</script>`, 200, ["terms", "privacy", "support"]);
+  return html(l.display_name, `<div class="profile">${avatar}<h1>Converse com ${esc(l.display_name)}</h1></div><p>Assunto: <b>${esc(l.subject)}</b></p>${photo}${l.intro_text ? `<p>${esc(l.intro_text)}</p>` : ""}<div class="card" id="box"><p>Escreva o seu nome para gerar o código de conversa.</p><input id="n" placeholder="O seu nome" maxlength="60" autocomplete="name"><button class="btn w" id="go">Gerar código</button><p id="e" class="err"></p></div><h2>Como falar</h2>${steps}${COPY_JS}<script>document.getElementById('go').onclick=function(){var n=document.getElementById('n').value.trim(),e=document.getElementById('e');if(n.length<2){e.textContent='Escreva o seu nome.';return}fetch('/u/${slug}/request',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:n})}).then(function(r){return r.json()}).then(function(j){if(!j.code){e.textContent=j.error||'Não foi possível gerar o código.';return}document.getElementById('box').innerHTML='<p>O seu código de conversa</p><div class="code" id="cd">'+j.code+'</div><button class="btn g" onclick="copyCode(\\'cd\\',this)">Copiar código</button><a class="btn w" href="${PLAY_URL}&referrer='+encodeURIComponent('pimsg_type=contact&pimsg_code='+j.code)+'">Baixar na Play Store</a><a class="btn g" href="${APK_URL}">Baixar APK diretamente</a><p class="muted">O código vale por 7 dias.</p>'}).catch(function(){e.textContent='Não foi possível gerar o código.'})}</script>`, 200, ["terms", "privacy", "support"]);
 }
 
 async function requestCode(request, env, slug) {
@@ -256,7 +257,7 @@ export async function handlePublic(request, env) {
       });
     }
     if (path === "/") {
-      return html("PiMsg", `<a class="btn w" href="${PLAY_URL}">Baixar na Play Store</a>`);
+      return html("PiMsg", `<a class="btn w" href="${PLAY_URL}">Baixar na Play Store</a><a class="btn g" href="${APK_URL}">Baixar APK diretamente</a><p class="muted">Se instalares pelo APK, o Android poderá pedir autorização para instalar aplicações desta origem.</p>`);
     }
     const key = path.slice(1);
     if (LEGAL[key]) return LEGAL[key](env);
