@@ -38,15 +38,14 @@ import androidx.compose.ui.unit.sp
 import com.isabgroup.pimsg.R
 import com.isabgroup.pimsg.ui.playClick
 
-/** Selo discreto para contas com e-mail confirmado. */
+/** Selo oficial de verificação fornecido em selo-verificado.svg. */
 @Composable
 fun VerifiedBadge(modifier: Modifier = Modifier) {
-    androidx.compose.foundation.layout.Box(
-        modifier = modifier.size(18.dp).clip(CircleShape).background(Color(0xFFFFE8A3)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text("✓", color = Color(0xFF735600), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-    }
+    Image(
+        painter = painterResource(R.drawable.selo_verificado),
+        contentDescription = "Conta verificada",
+        modifier = modifier.size(18.dp),
+    )
 }
 
 /** Ícone estático reutilizável do assistente PiBot. */
