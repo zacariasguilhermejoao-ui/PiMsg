@@ -6,7 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 object PiColors {
-    val Background = Color(0xFF000000)
+    val Background = Color(0xFF0B0D12)
     val Surface = Color(0xFF17171A)
     val SurfaceHigh = Color(0xFF232327)
     val Gray = Color(0xFF8E8E93)
