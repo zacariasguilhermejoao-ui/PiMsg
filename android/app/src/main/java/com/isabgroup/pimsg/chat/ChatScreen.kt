@@ -1138,7 +1138,7 @@ private fun VoiceMessageBody(m: Message, vm: ChatViewModel) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(formatTime(if (duration > 0) duration else position), color = Color(0xFF536455), fontSize = 11.sp)
             Text(
-                "${speeds[speedIndex]}x",
+                listOf("1x", "1,5x", "2x")[speedIndex],
                 color = Color(0xFF20352A),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
