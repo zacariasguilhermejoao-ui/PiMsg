@@ -238,6 +238,15 @@ async function handle(request, env) {
     return json({ status: "approved", token: row.session_token_once });
   }
 
+  const pairClaim = path.match(/^\/v1\/desktop\/pair\/([0-9a-f-]{36})\/claim$/);
+  if (pairClaim && method === "POST") {
+    const pollToken = request.headers.get("x-pimsg-poll-token") || "";
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pollToken));
+    const pollHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
+    const result = await env.DB.prepare("UPDATE desktop_pairings SET claimed_at = ?, session_token_once = NULL WHERE id = ? AND poll_token_hash = ? AND approved_at IS NOT NULL AND claimed_at IS NULL AND expires_at > ?")
+      .bind(Date.now(), pairClaim[1], pollHash, Date.now()).run();
+    return result.meta?.changes ? json({ ok: true }) : fail(410, "Sessão já recebida ou QR expirado");
+  }
   const me = await authenticate(request, env);
   if (!me) return fail(401, "nao autenticado");
   if (path === "/v1/desktop/pair/approve" && method === "POST") {
@@ -262,15 +271,6 @@ async function handle(request, env) {
       env.DB.prepare("UPDATE desktop_pairings SET approved_at = ?, session_token_once = ? WHERE id = ? AND approved_at IS NULL").bind(now, sessionToken, pairId)
     ]);
     return json({ ok: true, device_name: deviceName });
-  }
-  const pairClaim = path.match(/^\/v1\/desktop\/pair\/([0-9a-f-]{36})\/claim$/);
-  if (pairClaim && method === "POST") {
-    const pollToken = request.headers.get("x-pimsg-poll-token") || "";
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pollToken));
-    const pollHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,"0")).join("");
-    const result = await env.DB.prepare("UPDATE desktop_pairings SET claimed_at = ?, session_token_once = NULL WHERE id = ? AND poll_token_hash = ? AND approved_at IS NOT NULL AND claimed_at IS NULL AND expires_at > ?")
-      .bind(Date.now(), pairClaim[1], pollHash, Date.now()).run();
-    return result.meta?.changes ? json({ ok: true }) : fail(410, "Sessão já recebida ou QR expirado");
   }
   if (path === "/v1/desktop/sessions" && method === "GET") {
     const result = await env.DB.prepare("SELECT id, device_name, created_at, last_seen_at, expires_at FROM desktop_sessions WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY last_seen_at DESC")
