@@ -217,6 +217,10 @@ export async function handlePublic(request, env) {
   const path = url.pathname;
   const method = request.method;
 
+  // A API autenticada deve continuar para o router principal do Worker.
+  // Se cair no fallback HTML abaixo, GET /v1/* recebe 404 antes da autenticação.
+  if (path === "/v1" || path.startsWith("/v1/")) return null;
+
   if (method === "GET") {
     const publicMediaId = path.startsWith("/public-media/") ? path.slice("/public-media/".length) : "";
     if (/^[A-Za-z0-9-]+$/.test(publicMediaId)) {
