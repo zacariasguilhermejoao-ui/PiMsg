@@ -40,6 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.OutlinedTextField
 import com.isabgroup.pimsg.ui.PiText as Text
 import androidx.compose.material3.TextButton
@@ -635,8 +636,10 @@ fun HomeScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Text("Esta pessoa ainda não usa o PiMsg", color = PiColors.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-                                TextButton(onClick = { openSmsInvite(context, state.searchPhone, ownProfileName) }) {
-                                    Text("Convidar", color = PiColors.White, fontWeight = FontWeight.SemiBold)
+                                state.searchPhone?.let { phone ->
+                                    TextButton(onClick = { openSmsInvite(context, phone, ownProfileName) }) {
+                                        Text("Convidar", color = PiColors.White, fontWeight = FontWeight.SemiBold)
+                                    }
                                 }
                             }
                         }
