@@ -67,8 +67,6 @@ class PlayBilling(
                 connecting = false
                 if (result.responseCode == BillingClient.BillingResponseCode.OK) {
                     retryAttempts = 0
-                retryJob?.cancel()
-                retryJob = null
                     retryJob?.cancel()
                     retryJob = null
                     loadProducts()
@@ -112,6 +110,8 @@ class PlayBilling(
         client.queryProductDetailsAsync(params) { result, detailsResult ->
             if (result.responseCode == BillingClient.BillingResponseCode.OK || result.responseCode == BillingClient.BillingResponseCode.ITEM_UNAVAILABLE) {
                 retryAttempts = 0
+                retryJob?.cancel()
+                retryJob = null
                 val fetched = detailsResult.productDetailsList
                 onProducts(fetched.associateBy { it.productId })
                 val missing = detailsResult.unfetchedProductList
