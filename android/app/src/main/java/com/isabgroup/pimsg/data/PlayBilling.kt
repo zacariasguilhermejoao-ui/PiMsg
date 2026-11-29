@@ -82,6 +82,7 @@ class PlayBilling(
                 connecting = false
                 onProducts(emptyMap())
                 onMessage("A ligação à Google Play foi interrompida. O PiMsg tentará recuperar ao consultar os planos.")
+                scheduleProductRetry()
             }
         })
     }
