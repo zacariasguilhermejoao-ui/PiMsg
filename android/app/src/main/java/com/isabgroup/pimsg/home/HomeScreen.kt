@@ -115,14 +115,17 @@ private fun normalizeSearchPhone(context: android.content.Context, raw: String):
     }
     val digits = compact.filter(Char::isDigit)
     if (digits.length !in 7..15) return null
+    // Números angolanos sem "+" devem manter o indicativo correto.
+    if (digits.length == 12 && digits.startsWith("244")) return "+$digits"
     val timezone = TimeZone.getDefault().id
+    if (timezone == "Africa/Luanda" && digits.length == 9) return "+244$digits"
     val telephonyIso = runCatching {
         context.getSystemService(TelephonyManager::class.java)?.networkCountryIso?.uppercase()
     }.getOrNull().orEmpty()
     val localeIso = context.resources.configuration.locales[0].country.uppercase()
     val region = when {
-        telephonyIso.length == 2 -> telephonyIso
         timezone == "Africa/Luanda" -> "AO"
+        telephonyIso.length == 2 -> telephonyIso
         localeIso.length == 2 -> localeIso
         else -> "AO"
     }
