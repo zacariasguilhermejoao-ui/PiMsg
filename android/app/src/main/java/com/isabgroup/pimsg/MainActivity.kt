@@ -319,6 +319,15 @@ private fun AppRoot(activity: MainActivity) {
         }
     }
 
+    // As opções do menu principal pertencem à Home. Ao abri-las,
+    // garantimos que Voltar regressa à Home, sem recuperar um chat antigo.
+    fun navigateFromHomeMenu(destination: Screen) {
+        if (destination != screen) {
+            backStack = listOf(Screen.Home)
+            screen = destination
+        }
+    }
+
     fun goBack() {
         if (backStack.isNotEmpty()) {
             screen = backStack.last()
@@ -401,17 +410,17 @@ private fun AppRoot(activity: MainActivity) {
                         onOpenStories = { navigateTo(Screen.Stories(it)) },
                         onNavigate = { key ->
                             when (key) {
-                                "profile" -> navigateTo(Screen.Profile)
-                                "qr" -> navigateTo(Screen.QR)
-                                "settings" -> navigateTo(Screen.Settings)
-                                "devices" -> navigateTo(Screen.DesktopDevices)
-                                "links" -> navigateTo(Screen.Links)
-                                "bot" -> navigateTo(Screen.PiBot)
-                                "plans" -> navigateTo(Screen.Plans)
-                                "payments" -> navigateTo(Screen.BillingOrders)
-                                "business" -> navigateTo(Screen.Business)
-                                "tools" -> navigateTo(Screen.Tools)
-                                "accessibility" -> navigateTo(Screen.Accessibility)
+                                "profile" -> navigateFromHomeMenu(Screen.Profile)
+                                "qr" -> navigateFromHomeMenu(Screen.QR)
+                                "settings" -> navigateFromHomeMenu(Screen.Settings)
+                                "devices" -> navigateFromHomeMenu(Screen.DesktopDevices)
+                                "links" -> navigateFromHomeMenu(Screen.Links)
+                                "bot" -> navigateFromHomeMenu(Screen.PiBot)
+                                "plans" -> navigateFromHomeMenu(Screen.Plans)
+                                "payments" -> navigateFromHomeMenu(Screen.BillingOrders)
+                                "business" -> navigateFromHomeMenu(Screen.Business)
+                                "tools" -> navigateFromHomeMenu(Screen.Tools)
+                                "accessibility" -> navigateFromHomeMenu(Screen.Accessibility)
                             }
                         },
                         initialContactCode = activity.pendingPiLink?.takeIf { it.type == "contact_code" }?.value,
