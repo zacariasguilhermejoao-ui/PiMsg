@@ -126,6 +126,8 @@ async function authenticate(request, env) {
   }
   await env.DB.prepare("UPDATE users SET last_seen_at = ? WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < ?)").bind(now, user.id, now - 30000).run();
   user.last_seen_at = now;
+  // Garante que todas as contas antigas também passam a ter um código pesquisável.
+  await activeCode(env, user.id);
   return user;
 }
 
@@ -156,7 +158,31 @@ const publicUser = (u) => ({
 });
 
 async function activeCode(env, userId) {
-  return env.DB.prepare("SELECT code, created_at FROM user_codes WHERE user_id = ? AND is_active = 1").bind(userId).first();
+  let current = await env.DB.prepare(
+    "SELECT code, created_at FROM user_codes WHERE user_id = ? AND is_active = 1"
+  ).bind(userId).first();
+  if (current) return current;
+
+  // Contas criadas antes da introdução dos códigos também precisam de um código.
+  // A criação é segura para pedidos simultâneos: em caso de corrida, recupera o código vencedor.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const now = Date.now();
+    try {
+      await env.DB.prepare(
+        "INSERT INTO user_codes (id, user_id, code, is_active, created_at) VALUES (?,?,?,1,?)"
+      ).bind(crypto.randomUUID(), userId, randomCode(8), now).run();
+      break;
+    } catch (err) {
+      current = await env.DB.prepare(
+        "SELECT code, created_at FROM user_codes WHERE user_id = ? AND is_active = 1"
+      ).bind(userId).first();
+      if (current) return current;
+      if (attempt === 2) throw err;
+    }
+  }
+  return env.DB.prepare(
+    "SELECT code, created_at FROM user_codes WHERE user_id = ? AND is_active = 1"
+  ).bind(userId).first();
 }
 
 async function handle(request, env) {
@@ -351,12 +377,17 @@ async function handle(request, env) {
   if (path === "/v1/search" && method === "GET") {
     const q = (url.searchParams.get("q") || "").trim();
     if (q.length < 2) return json({ users: [], groups: [] });
-    const up = q.toUpperCase();
+    // Aceita códigos colados com espaços ou hífen e ignora maiúsculas/minúsculas.
+    const up = q.replace(/[\\s-]/g, "").toUpperCase();
     const byCode = await env.DB.prepare(
       `SELECT u.* FROM user_codes c JOIN users u ON u.id = c.user_id
        WHERE c.code = ? AND c.is_active = 1 AND u.status = 'active'
-       AND u.id NOT IN (SELECT blocker_id FROM blocks WHERE blocked_id = ?)`
-    ).bind(up, me.id).all();
+       AND NOT EXISTS (
+         SELECT 1 FROM blocks b
+         WHERE (b.blocker_id = ? AND b.blocked_id = u.id)
+            OR (b.blocker_id = u.id AND b.blocked_id = ?)
+       )`
+    ).bind(up, me.id, me.id).all();
     const group = await env.DB.prepare(
       "SELECT id, name, description, avatar_key FROM conversations WHERE type = 'group' AND invite_code = ?"
     ).bind(up).all();
