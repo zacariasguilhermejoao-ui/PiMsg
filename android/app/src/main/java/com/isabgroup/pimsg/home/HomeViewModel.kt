@@ -87,6 +87,8 @@ private fun previewOf(kind: String?, body: String?): String = when (kind) {
 class HomeViewModel : ViewModel() {
     private val _state = MutableStateFlow(HomeState())
     val state: StateFlow<HomeState> = _state.asStateFlow()
+    // Impede que uma pesquisa antiga substitua os resultados da consulta mais recente.
+    private var searchRequestId = 0
 
     fun finishInitialLoading() {
         _state.update { if (it.loading) it.copy(loading = false) else it }
@@ -290,8 +292,9 @@ class HomeViewModel : ViewModel() {
 
     fun search(query: String) {
         val q = query.trim()
+        val requestId = ++searchRequestId
         if (q.length < 2) {
-            _state.update { it.copy(results = emptyList()) }
+            _state.update { it.copy(results = emptyList(), groupResults = emptyList()) }
             return
         }
         viewModelScope.launch {
@@ -311,9 +314,19 @@ class HomeViewModel : ViewModel() {
                     val g = groupsJson.getJSONObject(i)
                     GroupItem(g.getString("id"), g.getString("name"), g.str("description"))
                 }
-                _state.update { it.copy(results = users, groupResults = groups) }
+                if (requestId == searchRequestId) {
+                    _state.update { it.copy(results = users, groupResults = groups) }
+                }
             } catch (e: Exception) {
-                _state.update { it.copy(results = emptyList()) }
+                if (requestId == searchRequestId) {
+                    _state.update {
+                        it.copy(
+                            results = emptyList(),
+                            groupResults = emptyList(),
+                            notice = "Não foi possível pesquisar agora. Verifica a Internet e tenta novamente."
+                        )
+                    }
+                }
             }
         }
     }
