@@ -4,6 +4,10 @@ import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
+import android.telephony.PhoneNumberUtils
+import android.telephony.TelephonyManager
+import java.util.TimeZone
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -94,6 +98,45 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private const val SITE = "https://pimsg.tchilopop.com"
+
+private fun normalizeSearchPhone(context: android.content.Context, raw: String): String? {
+    val input = raw.trim()
+    if (input.isEmpty() || input.any { !it.isDigit() && it !in "+ ()-." }) return null
+    val compact = input.replace(Regex("[\\\\s().-]"), "")
+    val international = when {
+        compact.startsWith("+") -> compact
+        compact.startsWith("00") -> "+${compact.drop(2)}"
+        else -> null
+    }
+    if (international != null) {
+        val digits = international.drop(1)
+        return international.takeIf { digits.length in 8..15 && digits.all(Char::isDigit) && digits.firstOrNull() != '0' }
+    }
+    val digits = compact.filter(Char::isDigit)
+    if (digits.length !in 7..15) return null
+    val timezone = TimeZone.getDefault().id
+    val telephonyIso = runCatching {
+        context.getSystemService(TelephonyManager::class.java)?.networkCountryIso?.uppercase()
+    }.getOrNull().orEmpty()
+    val localeIso = context.resources.configuration.locales[0].country.uppercase()
+    val region = when {
+        telephonyIso.length == 2 -> telephonyIso
+        timezone == "Africa/Luanda" -> "AO"
+        localeIso.length == 2 -> localeIso
+        else -> "AO"
+    }
+    return runCatching { PhoneNumberUtils.formatNumberToE164(digits, region) }.getOrNull()
+        ?: if (region == "AO" && digits.length == 9) "+244$digits" else null
+}
+
+private fun openSmsInvite(context: android.content.Context, phone: String, inviterName: String) {
+    val message = "Olá, aqui é $inviterName. Estou a usar o PiMsg para mensagens e chamadas, de forma simples e segura, e gostava de te ter lá. Podes instalar aqui: https://play.google.com/store/apps/details?id=com.pimsg.isabstudio"
+    val uri = Uri.parse("sms:$phone?body=${Uri.encode(message)}")
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+        .onFailure {
+            android.widget.Toast.makeText(context, "Não foi possível abrir a aplicação de SMS.", android.widget.Toast.LENGTH_SHORT).show()
+        }
+}
 
 private fun readCachedChats(context: android.content.Context, tab: Tab): List<ChatItem> {
     return runCatching {
@@ -432,7 +475,11 @@ fun HomeScreen(
         } catch (_: Exception) { }
         profileLoading = false
     }
-        LaunchedEffect(query) { delay(300); vm.search(query) }
+        LaunchedEffect(query) {
+            delay(300)
+            val phone = normalizeSearchPhone(context, query)
+            vm.search(query, phone)
+        }
     LaunchedEffect(searching) { if (searching) focus.requestFocus() }
 
     val myStories = state.myId?.let { state.stories[it] }.orEmpty()
@@ -498,7 +545,7 @@ fun HomeScreen(
                         modifier = Modifier.weight(1f).focusRequester(focus),
                         decorationBox = { inner ->
                             Box(contentAlignment = Alignment.CenterStart) {
-                                if (query.isEmpty()) Text("Nome, usuário ou código", color = PiColors.Gray, fontSize = 16.sp)
+                                if (query.isEmpty()) Text("Nome, usuário, telefone ou código", color = PiColors.Gray, fontSize = 16.sp)
                                 inner()
                             }
                         },
@@ -578,7 +625,24 @@ fun HomeScreen(
         ) {
             when {
                 showResults -> LazyColumn(Modifier.fillMaxSize()) {
-                    if (state.results.isEmpty() && state.groupResults.isEmpty()) item { Hint("Nenhum resultado. Confira o nome ou o código.") }
+                    if (state.searching && state.results.isEmpty() && state.groupResults.isEmpty()) {
+                        item { Hint("A pesquisar...") }
+                    } else if (state.results.isEmpty() && state.groupResults.isEmpty() && state.searchPhone != null) {
+                        item {
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text("Esta pessoa ainda não usa o PiMsg", color = PiColors.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                                TextButton(onClick = { openSmsInvite(context, state.searchPhone, ownProfileName) }) {
+                                    Text("Convidar", color = PiColors.White, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    } else if (state.results.isEmpty() && state.groupResults.isEmpty()) {
+                        item { Hint("Nenhum resultado. Confira o nome ou o código.") }
+                    }
                     items(state.results, key = { "u" + it.id }) { u ->
                         PersonRow(
                             title = u.name,
