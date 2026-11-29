@@ -8,6 +8,14 @@ O PiLink preserva o destino de links personalizados e convites de grupos quando 
 - Convite de grupo `/g/{codigo}`: a Play Store recebe o código do grupo e, na primeira abertura depois da instalação, o PiMsg recupera o convite e entra no grupo. Por privacidade, o histórico anterior fica oculto para novos membros.
 - Depois da instalação, o destino é recuperado uma única vez, guardado localmente enquanto a pessoa conclui a autenticação e consumido quando a conversa abre.
 
+## Lembrete após a instalação
+
+Quando o destino vier do Google Play Install Referrer de um link personalizado, o Android marca esse destino como proveniente da instalação. Depois de a pessoa abrir o PiMsg, entrar na conta e a conversa ser recuperada, a aplicação apresenta uma notificação com o nome do contacto e o assunto do link (por exemplo, “Converse com Ana” e “Assunto: Orçamento”). No Android 13 ou superior, a notificação depende da autorização de notificações; se a pessoa recusar, a conversa continua a abrir normalmente.
+
+## Pré-visualização e favicon
+
+As páginas públicas de links personalizados e convites de grupo incluem metadados Open Graph e Twitter Card para mostrar título, descrição e imagem ao partilhar em aplicações compatíveis, como WhatsApp e Facebook. O favicon oficial está guardado na raiz do repositório como `favicon.png` e é servido pelo Worker a partir do objecto `site/favicon.png` no R2.
+
 ## Infraestrutura
 
 - Cloudflare Worker: páginas públicas, criação/validação dos pedidos e resolução autenticada de links.
