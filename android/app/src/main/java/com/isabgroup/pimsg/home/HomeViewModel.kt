@@ -150,6 +150,10 @@ class HomeViewModel : ViewModel() {
         }
     }
 
+    fun refreshStories() {
+        viewModelScope.launch { loadStories() }
+    }
+
     private suspend fun loadStories() {
         try {
             val me = Api.get("/v1/me").getString("id")
