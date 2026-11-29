@@ -1,9 +1,17 @@
 package com.isabgroup.pimsg
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -61,7 +69,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import java.net.HttpURLConnection
 import java.net.URL
 
-data class PendingPiLink(val type: String, val value: String)
+data class PendingPiLink(val type: String, val value: String, val notifyOnOpen: Boolean = false)
 
 class MainActivity : ComponentActivity() {
 
@@ -75,6 +83,7 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences("pimsg_pilink", MODE_PRIVATE).edit()
             .putString("type", link.type)
             .putString("value", link.value)
+            .putBoolean("notify_on_open", link.notifyOnOpen)
             .apply()
     }
 
@@ -83,7 +92,77 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences("pimsg_pilink", MODE_PRIVATE).edit()
             .remove("type")
             .remove("value")
+            .remove("notify_on_open")
             .apply()
+    }
+
+    fun showPiLinkReminder(name: String, subject: String) {
+        val prefs = getSharedPreferences("pimsg_pilink", MODE_PRIVATE)
+        prefs.edit()
+            .putString("reminder_name", name.take(80))
+            .putString("reminder_subject", subject.take(180))
+            .putBoolean("reminder_pending", true)
+            .apply()
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 741)
+            return
+        }
+        postPiLinkReminder()
+    }
+
+    private fun postPiLinkReminder() {
+        val prefs = getSharedPreferences("pimsg_pilink", MODE_PRIVATE)
+        if (!prefs.getBoolean("reminder_pending", false)) return
+        val name = prefs.getString("reminder_name", "alguém") ?: "alguém"
+        val subject = prefs.getString("reminder_subject", "").orEmpty()
+        prefs.edit().putBoolean("reminder_pending", false).apply()
+
+        val channelId = "pimsg_link_reminders"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                channelId,
+                "Lembretes de conversa",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply { description = "Lembretes de conversas iniciadas através de links PiMsg." }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+
+        val openApp = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this, 741, openApp,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val message = if (subject.isBlank()) "Abre o PiMsg para continuares a conversa." else "Assunto: $subject"
+        val notification = NotificationCompat.Builder(this, channelId)
+            .setSmallIcon(R.drawable.ic_stat_notification)
+            .setContentTitle("Converse com $name")
+            .setContentText(message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setContentIntent(pendingIntent)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        NotificationManagerCompat.from(this).notify(741, notification)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 741) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                postPiLinkReminder()
+            } else {
+                getSharedPreferences("pimsg_pilink", MODE_PRIVATE).edit()
+                    .putBoolean("reminder_pending", false).apply()
+            }
+        }
     }
 
     private fun parsePiLinkIntent(source: Intent?) {
@@ -122,8 +201,8 @@ class MainActivity : ComponentActivity() {
                             val code = query.getQueryParameter("pimsg_code")
                             if (!code.isNullOrBlank() && code.matches(Regex("[A-Za-z0-9]{4,16}"))) {
                                 val route = when (type) {
-                                    "contact" -> PendingPiLink("contact_code", code.uppercase())
-                                    "group" -> PendingPiLink("group", code.uppercase())
+                                    "contact" -> PendingPiLink("contact_code", code.uppercase(), true)
+                                    "group" -> PendingPiLink("group", code.uppercase(), true)
                                     else -> null
                                 }
                                 route?.let { runOnUiThread { if (pendingPiLink == null) savePiLink(it) } }
@@ -157,7 +236,7 @@ class MainActivity : ComponentActivity() {
         pendingPiLink = getSharedPreferences("pimsg_pilink", MODE_PRIVATE).let { prefs ->
             val type = prefs.getString("type", null)
             val value = prefs.getString("value", null)
-            if (type != null && value != null) PendingPiLink(type, value) else null
+            if (type != null && value != null) PendingPiLink(type, value, prefs.getBoolean("notify_on_open", false)) else null
         }
         parsePiLinkIntent(intent)
         readInstallReferrer()
@@ -335,6 +414,8 @@ private fun AppRoot(activity: MainActivity) {
                         initialContactCode = activity.pendingPiLink?.takeIf { it.type == "contact_code" }?.value,
                         initialContactSlug = activity.pendingPiLink?.takeIf { it.type == "contact_slug" }?.value,
                         initialGroupCode = activity.pendingPiLink?.takeIf { it.type == "group" }?.value,
+                        notifyAfterLinkInstall = activity.pendingPiLink?.notifyOnOpen == true,
+                        onPiLinkReminder = activity::showPiLinkReminder,
                         onPiLinkConsumed = activity::clearPendingPiLink,
                     )
                     is Screen.Chat -> ChatScreen(
