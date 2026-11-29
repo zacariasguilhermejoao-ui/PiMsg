@@ -475,6 +475,20 @@ async function handle(request, env) {
             OR (b.blocker_id = u.id AND b.blocked_id = ?)
        )`
     ).bind(up, me.id, me.id).all();
+    // A pesquisa por telefone é sempre exata e só encontra números verificados.
+    // O número nunca é incluído no objeto público devolvido ao cliente.
+    const phoneQuery = url.searchParams.get("phone") || "";
+    const byPhone = /^\\+[1-9]\\d{7,14}$/.test(phoneQuery)
+      ? await env.DB.prepare(
+          `SELECT * FROM users WHERE phone_e164 = ? AND phone_verified = 1
+           AND status = 'active' AND id <> ?
+           AND NOT EXISTS (
+             SELECT 1 FROM blocks b
+             WHERE (b.blocker_id = ? AND b.blocked_id = users.id)
+                OR (b.blocker_id = users.id AND b.blocked_id = ?)
+           ) LIMIT 1`
+        ).bind(phoneQuery, me.id, me.id, me.id).first()
+      : null;
     const group = await env.DB.prepare(
       "SELECT id, name, description, avatar_key FROM conversations WHERE type = 'group' AND invite_code = ?"
     ).bind(up).all();
@@ -491,6 +505,10 @@ async function handle(request, env) {
        AND u.id NOT IN (SELECT blocker_id FROM blocks WHERE blocked_id = ?)`
     ).bind(up, Date.now(), me.id).first();
     const users = [];
+    if (byPhone && !seen.has(byPhone.id)) {
+      seen.add(byPhone.id);
+      users.push(publicUser(byPhone));
+    }
     if (rq) {
       seen.add(rq.id);
       users.push({ ...publicUser(rq), link_id: rq.link_id, link_subject: rq.link_subject, request_code: up });
