@@ -38,8 +38,8 @@ class PlayBilling(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var retryJob: Job? = null
-    private var retryAttempts = 0
+    private var reconnectJob: Job? = null
+    private var reconnectAttempts = 0
     private var connecting = false
     private var closed = false
     private val client = BillingClient.newBuilder(context.applicationContext)
@@ -47,15 +47,14 @@ class PlayBilling(
         .enablePendingPurchases(
             PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()
         )
-        .enableAutoServiceReconnection()
         .build()
 
     fun connect() {
         if (closed) return
         if (client.isReady) {
-            retryAttempts = 0
-            retryJob?.cancel()
-            retryJob = null
+            reconnectAttempts = 0
+            reconnectJob?.cancel()
+            reconnectJob = null
             loadProducts()
             syncPurchases()
             return
@@ -66,36 +65,39 @@ class PlayBilling(
             override fun onBillingSetupFinished(result: com.android.billingclient.api.BillingResult) {
                 connecting = false
                 if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                    retryAttempts = 0
-                    retryJob?.cancel()
-                    retryJob = null
+                    reconnectAttempts = 0
+                    reconnectJob?.cancel()
+                    reconnectJob = null
                     loadProducts()
                     syncPurchases()
                 } else {
                     onProducts(emptyMap())
                     onMessage("A Google Play não está disponível (código ${result.responseCode}). O PiMsg tentará ligar novamente.")
-                    scheduleProductRetry()
+                    scheduleReconnect()
                 }
             }
             override fun onBillingServiceDisconnected() {
-                // enableAutoServiceReconnection() gere a ligação. Não iniciar outra ligação aqui.
+                // A ligação é gerida por uma única rotina de reconexão controlada.
                 connecting = false
                 onProducts(emptyMap())
-                onMessage("A ligação à Google Play foi interrompida. O PiMsg tentará recuperar ao consultar os planos.")
-                scheduleProductRetry()
+                onMessage("A ligação à Google Play foi interrompida. O PiMsg está a restabelecer a ligação.")
+                scheduleReconnect()
             }
         })
     }
 
-    private fun scheduleProductRetry() {
-        if (closed || retryJob?.isActive == true || retryAttempts >= 3) return
-        retryJob = scope.launch {
-            val seconds = (1 shl retryAttempts).coerceAtMost(8)
-            retryAttempts++
-            delay(seconds * 1000L)
-            if (!closed) loadProducts()
-            if (!closed && retryAttempts >= 3) {
-                onMessage("A Google Play continua sem responder. Verifica a Play Store e tenta novamente.")
+    private fun scheduleReconnect() {
+        if (closed || reconnectJob?.isActive == true || reconnectAttempts >= 6) return
+        reconnectJob = scope.launch {
+            while (!closed && !client.isReady && reconnectAttempts < 6) {
+                val seconds = (1 shl reconnectAttempts).coerceAtMost(30)
+                reconnectAttempts++
+                delay(seconds * 1000L)
+                if (!closed && !client.isReady && !connecting) connect()
+            }
+            if (!closed && !client.isReady) {
+                onProducts(emptyMap())
+                onMessage("Não foi possível restabelecer a ligação à Google Play. Verifica a Play Store e tenta novamente.")
             }
         }
     }
@@ -110,9 +112,9 @@ class PlayBilling(
         val params = QueryProductDetailsParams.newBuilder().setProductList(products).build()
         client.queryProductDetailsAsync(params) { result, detailsResult ->
             if (result.responseCode == BillingClient.BillingResponseCode.OK || result.responseCode == BillingClient.BillingResponseCode.ITEM_UNAVAILABLE) {
-                retryAttempts = 0
-                retryJob?.cancel()
-                retryJob = null
+                reconnectAttempts = 0
+                reconnectJob?.cancel()
+                reconnectJob = null
                 val fetched = detailsResult.productDetailsList
                 onProducts(fetched.associateBy { it.productId })
                 val missing = detailsResult.unfetchedProductList
@@ -132,8 +134,8 @@ class PlayBilling(
                 }
             } else if (result.responseCode == BillingClient.BillingResponseCode.SERVICE_DISCONNECTED) {
                 onProducts(emptyMap())
-                onMessage("A ligação à Google Play caiu durante a consulta. O PiMsg vai tentar novamente.")
-                scheduleProductRetry()
+                onMessage("A ligação à Google Play caiu durante a consulta. O PiMsg vai restabelecer a ligação.")
+                scheduleReconnect()
             } else {
                 onProducts(emptyMap())
                 val detail = result.debugMessage.takeIf { it.isNotBlank() }
@@ -229,9 +231,9 @@ class PlayBilling(
 
     fun refreshProducts() {
         if (closed) return
-        retryAttempts = 0
-        retryJob?.cancel()
-        retryJob = null
+        reconnectAttempts = 0
+        reconnectJob?.cancel()
+        reconnectJob = null
         if (client.isReady) loadProducts() else connect()
     }
 
@@ -292,7 +294,7 @@ class PlayBilling(
 
     fun close() {
         closed = true
-        retryJob?.cancel()
+        reconnectJob?.cancel()
         scope.coroutineContext[Job]?.cancel()
         if (client.isReady) client.endConnection()
     }
