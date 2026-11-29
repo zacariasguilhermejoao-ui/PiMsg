@@ -115,20 +115,26 @@ private fun normalizeSearchPhone(context: android.content.Context, raw: String):
     }
     val digits = compact.filter(Char::isDigit)
     if (digits.length !in 7..15) return null
-    // Números angolanos sem "+" devem manter o indicativo correto.
-    if (digits.length == 12 && digits.startsWith("244")) return "+$digits"
-    val timezone = TimeZone.getDefault().id
-    if (timezone == "Africa/Luanda" && digits.length == 9) return "+244$digits"
-    val telephonyIso = runCatching {
-        context.getSystemService(TelephonyManager::class.java)?.networkCountryIso?.uppercase()
-    }.getOrNull().orEmpty()
+
+    // Primeiro usa o país real do SIM/rede; idioma e fuso horário são apenas alternativas.
+    val telephony = runCatching {
+        context.getSystemService(TelephonyManager::class.java)
+    }.getOrNull()
+    val networkIso = runCatching { telephony?.networkCountryIso?.uppercase() }.getOrNull().orEmpty()
+    val simIso = runCatching { telephony?.simCountryIso?.uppercase() }.getOrNull().orEmpty()
     val localeIso = context.resources.configuration.locales[0].country.uppercase()
+    val timezone = TimeZone.getDefault().id
     val region = when {
-        timezone == "Africa/Luanda" -> "AO"
-        telephonyIso.length == 2 -> telephonyIso
+        networkIso.length == 2 -> networkIso
+        simIso.length == 2 -> simIso
         localeIso.length == 2 -> localeIso
-        else -> "AO"
-    }
+        timezone == "Africa/Luanda" -> "AO"
+        else -> null
+    } ?: return null
+
+    // Se estiver em Angola e o utilizador escrever 244 sem "+", não duplicar o indicativo.
+    if (region == "AO" && digits.length == 12 && digits.startsWith("244")) return "+$digits"
+
     return runCatching { PhoneNumberUtils.formatNumberToE164(digits, region) }.getOrNull()
         ?: if (region == "AO" && digits.length == 9) "+244$digits" else null
 }
