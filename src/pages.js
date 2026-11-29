@@ -14,10 +14,15 @@ const jsonRes = (data, status = 200) =>
 
 const CSS = `:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#000;color:#fff;font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}main{max-width:680px;margin:0 auto;padding:32px 22px 64px}.brand{font-weight:700;font-size:30px;letter-spacing:-.5px;margin-bottom:28px}h1{font-size:26px;line-height:1.25;margin:0 0 10px}h2{font-size:18px;margin:28px 0 6px}p,li{color:#c9c9ce}ol,ul{padding-left:22px}a{color:#fff}.card{background:#17171a;border-radius:18px;padding:22px;margin:20px 0}.code{font:700 30px/1.2 ui-monospace,monospace;letter-spacing:4px;text-align:center;padding:16px;background:#232327;border-radius:14px;margin:14px 0}.btn{display:block;width:100%;text-align:center;border:0;border-radius:28px;padding:15px 20px;font:600 16px system-ui,sans-serif;text-decoration:none;cursor:pointer;margin-top:12px}.w{background:#fff;color:#000}.g{background:#232327;color:#fff}input{width:100%;background:#000;color:#fff;border:1px solid #3a3a3f;border-radius:14px;padding:14px;font:16px system-ui,sans-serif}.muted{color:#8e8e93;font-size:14px}.err{color:#e5484d}footer{margin-top:40px;font-size:14px;color:#8e8e93}footer a{color:#8ab4f8;margin-right:14px;display:inline-block;text-decoration:underline;text-underline-offset:3px}.profile{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;margin:8px 0 22px}.avatar{width:104px;height:104px;border-radius:50%;object-fit:cover;background:#232327}.link-photo{width:100%;max-height:300px;object-fit:cover;border-radius:16px;margin:14px 0}`;
 
-function html(title, body, status = 200, footerLinks = ["terms", "privacy", "community", "support"]) {
+function html(title, body, status = 200, footerLinks = ["terms", "privacy", "community", "support"], preview = {}) {
   const labels = { terms: "Termos de uso", privacy: "Privacidade", refund: "Reembolsos", community: "Regras da comunidade", subscriptions: "Subscrições", cookies: "Cookies", faq: "Perguntas frequentes", support: "Suporte", security: "Segurança", "child-safety": "Segurança de menores", copyright: "Direitos de autor", "delete-account": "Apagar conta" };
   const footer = footerLinks.map((key) => `<a href="/${key}">${labels[key]}</a>`).join("");
-  const page = `<!doctype html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} | PiMsg</title><style>${CSS}</style></head><body><main><div class="brand">PiMsg</div>${body}<footer>${footer}<p>ISAB Group</p></footer></main></body></html>`;
+  const metaTitle = preview.title || `${title} | PiMsg`;
+  const metaDescription = preview.description || "Mensagens simples e directas. Conhece o PiMsg.";
+  const metaImage = preview.image || "https://pimsg.tchilopop.com/favicon.png";
+  const metaUrl = preview.url || "https://pimsg.tchilopop.com/";
+  const socialMeta = `<meta name="description" content="${esc(metaDescription)}"><link rel="icon" type="image/png" href="/favicon.png"><link rel="canonical" href="${esc(metaUrl)}"><meta property="og:type" content="website"><meta property="og:site_name" content="PiMsg"><meta property="og:title" content="${esc(metaTitle)}"><meta property="og:description" content="${esc(metaDescription)}"><meta property="og:image" content="${esc(metaImage)}"><meta property="og:url" content="${esc(metaUrl)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${esc(metaTitle)}"><meta name="twitter:description" content="${esc(metaDescription)}"><meta name="twitter:image" content="${esc(metaImage)}">`;
+  const page = `<!doctype html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(metaTitle)}</title>${socialMeta}<style>${CSS}</style></head><body><main><div class="brand">PiMsg</div>${body}<footer>${footer}<p>ISAB Group</p></footer></main></body></html>`;
   return new Response(page, {
     status,
     headers: {
@@ -163,7 +168,14 @@ async function groupPage(env, groupCode) {
   ).bind(groupCode.toUpperCase()).first();
   if (!g) return html("Grupo não encontrado", `<h1>Grupo não encontrado</h1><p>O link pode estar errado ou o grupo já não existe.</p>`, 404);
   const c = esc(groupCode.toUpperCase());
-  return html(g.name, `<h1>${esc(g.name)}</h1><p>${g.description ? esc(g.description) + " " : ""}<span class="muted">${g.members} membro${g.members === 1 ? "" : "s"}</span></p><div class="card"><p>Código de convite</p><div class="code" id="cd">${c}</div><button class="btn g" onclick="copyCode('cd',this)">Copiar código</button><a class="btn w" href="${PLAY_URL}&referrer=${encodeURIComponent(`pimsg_type=group&pimsg_code=${groupCode.toUpperCase()}`)}">Baixar na Play Store</a><a class="btn g" href="${APK_URL}">Baixar APK diretamente</a></div><h2>Como entrar</h2>${steps}${COPY_JS}`);
+  const groupUrl = `https://pimsg.tchilopop.com/g/${groupCode.toUpperCase()}`;
+  const groupDescription = [g.description, `${g.members} membro${g.members === 1 ? "" : "s"} no grupo.`].filter(Boolean).join(" ");
+  return html(g.name, `<h1>${esc(g.name)}</h1><p>${g.description ? esc(g.description) + " " : ""}<span class="muted">${g.members} membro${g.members === 1 ? "" : "s"}</span></p><div class="card"><p>Código de convite</p><div class="code" id="cd">${c}</div><button class="btn g" onclick="copyCode('cd',this)">Copiar código</button><a class="btn w" href="${PLAY_URL}&referrer=${encodeURIComponent(`pimsg_type=group&pimsg_code=${groupCode.toUpperCase()}`)}">Baixar na Play Store</a><a class="btn g" href="${APK_URL}">Baixar APK diretamente</a></div><h2>Como entrar</h2>${steps}${COPY_JS}`, 200, ["terms", "privacy", "support"], {
+    title: `Entra no grupo ${g.name} pelo PiMsg`,
+    description: groupDescription || "Recebeste um convite para entrar num grupo do PiMsg.",
+    image: "https://pimsg.tchilopop.com/favicon.png",
+    url: groupUrl,
+  });
 }
 
 async function linkPage(env, slug) {
@@ -176,7 +188,16 @@ async function linkPage(env, slug) {
   await env.DB.prepare("UPDATE contact_links SET opens_count = opens_count + 1 WHERE slug = ?").bind(slug).run();
   const avatar = l.avatar_key ? `<img class="avatar" src="/public-media/${encodeURIComponent(l.avatar_key)}" alt="Fotografia de ${esc(l.display_name)}">` : "";
   const photo = l.image_media_id ? `<img class="link-photo" src="/public-media/${encodeURIComponent(l.image_media_id)}" alt="Imagem de ${esc(l.subject)}">` : "";
-  return html(l.display_name, `<div class="profile">${avatar}<h1>Converse com ${esc(l.display_name)}</h1></div><p>Assunto: <b>${esc(l.subject)}</b></p>${photo}${l.intro_text ? `<p>${esc(l.intro_text)}</p>` : ""}<div class="card" id="box"><p>Escreva o seu nome para gerar o código de conversa.</p><input id="n" placeholder="O seu nome" maxlength="60" autocomplete="name"><button class="btn w" id="go">Gerar código</button><p id="e" class="err"></p></div><h2>Como falar</h2>${steps}${COPY_JS}<script>document.getElementById('go').onclick=function(){var n=document.getElementById('n').value.trim(),e=document.getElementById('e');if(n.length<2){e.textContent='Escreva o seu nome.';return}fetch('/u/${slug}/request',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:n})}).then(function(r){return r.json()}).then(function(j){if(!j.code){e.textContent=j.error||'Não foi possível gerar o código.';return}document.getElementById('box').innerHTML='<p>O seu código de conversa</p><div class="code" id="cd">'+j.code+'</div><button class="btn g" onclick="copyCode(\\'cd\\',this)">Copiar código</button><a class="btn w" href="${PLAY_URL}&referrer='+encodeURIComponent('pimsg_type=contact&pimsg_code='+j.code)+'">Baixar na Play Store</a><a class="btn g" href="${APK_URL}">Baixar APK diretamente</a><p class="muted">O código vale por 7 dias.</p>'}).catch(function(){e.textContent='Não foi possível gerar o código.'})}</script>`, 200, ["terms", "privacy", "support"]);
+  const linkUrl = `https://pimsg.tchilopop.com/u/${slug}`;
+  const previewMedia = l.image_media_id || l.avatar_key;
+  const previewImage = previewMedia ? `https://pimsg.tchilopop.com/public-media/${encodeURIComponent(previewMedia)}` : "https://pimsg.tchilopop.com/favicon.png";
+  const previewDescription = [l.subject ? `Assunto: ${l.subject}.` : "", l.intro_text || "Abre este link para iniciar uma conversa no PiMsg."].filter(Boolean).join(" ");
+  return html(l.display_name, `<div class="profile">${avatar}<h1>Converse com ${esc(l.display_name)}</h1></div><p>Assunto: <b>${esc(l.subject)}</b></p>${photo}${l.intro_text ? `<p>${esc(l.intro_text)}</p>` : ""}<div class="card" id="box"><p>Escreva o seu nome para gerar o código de conversa.</p><input id="n" placeholder="O seu nome" maxlength="60" autocomplete="name"><button class="btn w" id="go">Gerar código</button><p id="e" class="err"></p></div><h2>Como falar</h2>${steps}${COPY_JS}<script>document.getElementById('go').onclick=function(){var n=document.getElementById('n').value.trim(),e=document.getElementById('e');if(n.length<2){e.textContent='Escreva o seu nome.';return}fetch('/u/${slug}/request',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:n})}).then(function(r){return r.json()}).then(function(j){if(!j.code){e.textContent=j.error||'Não foi possível gerar o código.';return}document.getElementById('box').innerHTML='<p>O seu código de conversa</p><div class="code" id="cd">'+j.code+'</div><button class="btn g" onclick="copyCode(\\'cd\\',this)">Copiar código</button><a class="btn w" href="${PLAY_URL}&referrer='+encodeURIComponent('pimsg_type=contact&pimsg_code='+j.code)+'">Baixar na Play Store</a><a class="btn g" href="${APK_URL}">Baixar APK diretamente</a><p class="muted">O código vale por 7 dias.</p>'}).catch(function(){e.textContent='Não foi possível gerar o código.'})}</script>`, 200, ["terms", "privacy", "support"], {
+    title: `Converse com ${l.display_name} pelo PiMsg`,
+    description: previewDescription,
+    image: previewImage,
+    url: linkUrl,
+  });
 }
 
 async function requestCode(request, env, slug) {
@@ -222,6 +243,15 @@ export async function handlePublic(request, env) {
   if (path === "/v1" || path.startsWith("/v1/")) return null;
 
   if (method === "GET") {
+    if (path === "/favicon.png") {
+      const favicon = await env.MEDIA.get("site/favicon.png");
+      if (!favicon) return new Response("Favicon não encontrado", { status: 404 });
+      return new Response(favicon.body, { headers: {
+        "content-type": "image/png",
+        "cache-control": "public, max-age=86400",
+        "x-content-type-options": "nosniff",
+      }});
+    }
     const publicMediaId = path.startsWith("/public-media/") ? path.slice("/public-media/".length) : "";
     if (/^[A-Za-z0-9-]+$/.test(publicMediaId)) {
       const media = await env.DB.prepare(
