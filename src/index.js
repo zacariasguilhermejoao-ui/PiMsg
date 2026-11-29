@@ -230,10 +230,9 @@ async function handle(request, env) {
     ).bind(pairStatus[1], tokenHash).first();
     if (!row || row.expires_at < Date.now()) return fail(410, "QR expirado; actualiza a página para gerar outro");
     if (!row.approved_at) return json({ status: "pending", expires_at: row.expires_at });
-    if (row.claimed_at || row.revoked_at) return fail(410, "Este QR já foi utilizado ou revogado");
-    const claimed = await env.DB.prepare("UPDATE desktop_pairings SET claimed_at = ? WHERE id = ? AND claimed_at IS NULL AND expires_at > ?")
-      .bind(Date.now(), pairStatus[1], Date.now()).run();
-    if (!claimed.meta?.changes) return fail(410, "Este QR já foi utilizado");
+    if (row.revoked_at) return fail(410, "Esta sessão foi revogada");
+    // The QR can only be approved once, but the browser may safely retry polling
+    // until the short pairing window expires if a network response was lost.
     return json({ status: "approved", token });
   }
 
