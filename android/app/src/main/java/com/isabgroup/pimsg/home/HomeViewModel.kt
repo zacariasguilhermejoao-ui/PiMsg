@@ -65,6 +65,8 @@ data class HomeState(
     val chats: List<ChatItem> = emptyList(),
     val results: List<UserItem> = emptyList(),
     val groupResults: List<GroupItem> = emptyList(),
+    val searching: Boolean = false,
+    val searchPhone: String? = null,
     val myId: String? = null,
     val stories: Map<String, List<StoryItem>> = emptyMap(),
     val error: String? = null,
@@ -294,16 +296,19 @@ class HomeViewModel : ViewModel() {
         }
     }
 
-    fun search(query: String) {
+    fun search(query: String, phoneQuery: String? = null) {
         val q = query.trim()
         val requestId = ++searchRequestId
         if (q.length < 2) {
-            _state.update { it.copy(results = emptyList(), groupResults = emptyList()) }
+            _state.update { it.copy(results = emptyList(), groupResults = emptyList(), searching = false, searchPhone = null) }
             return
         }
+        _state.update { it.copy(searching = true, searchPhone = null) }
         viewModelScope.launch {
             try {
-                val json = Api.get("/v1/search?q=${Api.encode(q)}")
+                val phoneParam = phoneQuery?.takeIf { it.matches(Regex("^\\\\+[1-9]\\\\d{7,14}$")) }
+                val suffix = phoneParam?.let { "&phone=${Api.encode(it)}" }.orEmpty()
+                val json = Api.get("/v1/search?q=${Api.encode(q)}$suffix")
                 val arr = json.getJSONArray("users")
                 val users = (0 until arr.length()).map { i ->
                     val o = arr.getJSONObject(i)
@@ -319,7 +324,7 @@ class HomeViewModel : ViewModel() {
                     GroupItem(g.getString("id"), g.getString("name"), g.str("description"))
                 }
                 if (requestId == searchRequestId) {
-                    _state.update { it.copy(results = users, groupResults = groups) }
+                    _state.update { it.copy(results = users, groupResults = groups, searching = false, searchPhone = phoneParam) }
                 }
             } catch (e: Exception) {
                 if (requestId == searchRequestId) {
@@ -332,7 +337,7 @@ class HomeViewModel : ViewModel() {
                         }
                         else -> "Não foi possível ligar ao serviço de pesquisa. Verifica a Internet e tenta novamente."
                     }
-                    _state.update { it.copy(results = emptyList(), groupResults = emptyList(), notice = message) }
+                    _state.update { it.copy(results = emptyList(), groupResults = emptyList(), searching = false, searchPhone = null, notice = message) }
                 }
             }
         }
