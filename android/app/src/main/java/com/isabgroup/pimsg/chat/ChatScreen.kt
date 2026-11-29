@@ -8,6 +8,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
+import android.media.MediaPlayer
 import android.media.MediaMetadataRetriever
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Pause
 import com.isabgroup.pimsg.ui.PiText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -224,6 +226,33 @@ fun ChatScreen(
         }
     }
 
+    LaunchedEffect(ref.otherId) {
+        val otherId = ref.otherId ?: return@LaunchedEffect
+        if (isGroup) return@LaunchedEffect
+        try {
+            val profileCache = context.getSharedPreferences("pimsg_public_profiles", Context.MODE_PRIVATE)
+            val cached = profileCache.getString(otherId, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+            if (cached != null) peerProfile = cached
+            val cachedKey = cached?.optString("avatar_key")?.takeIf { !it.isNullOrBlank() && it != "null" }
+            if (cachedKey != null) {
+                PiMsgMedia.findCached(context, cachedKey)?.let { peerAvatar = android.graphics.BitmapFactory.decodeFile(it.absolutePath) }
+            }
+            val profile = Api.get("/v1/users/$otherId")
+            peerProfile = profile
+            profileCache.edit().putString(otherId, profile.toString()).apply()
+            val avatarKey = profile.optString("avatar_key").takeIf { it.isNotBlank() && it != "null" }
+            if (avatarKey == null) peerAvatar = null
+            else {
+                PiMsgMedia.findCached(context, avatarKey)?.let { peerAvatar = android.graphics.BitmapFactory.decodeFile(it.absolutePath) }
+                if (Api.hasInternet(context)) {
+                    val downloaded = Api.download("/v1/media/$avatarKey")
+                    val file = PiMsgMedia.store(context, avatarKey, downloaded.mime, "avatar", downloaded.bytes)
+                    peerAvatar = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                }
+            }
+        } catch (_: Exception) { }
+    }
+
     LaunchedEffect(convId) {
         runCatching {
             disappearingSeconds = Api.get("/v1/chats/$convId/disappearing").optInt("seconds", 0)
@@ -293,42 +322,22 @@ fun ChatScreen(
     Column(Modifier.fillMaxSize().background(PiColors.Background).systemBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { view.playClick(); onBack() }) { Icon(PiIcons.Back, "Voltar", tint = PiColors.White) }
-            Text(title, color = PiColors.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
             if (!isGroup && !ref.otherId.isNullOrBlank()) {
-                IconButton(onClick = {
-                    view.playClick()
-                    peerProfileOpen = true
-                    val profileCache = context.getSharedPreferences("pimsg_public_profiles", Context.MODE_PRIVATE)
-                    val cachedProfile = profileCache.getString(ref.otherId, null)
-                    peerProfile = cachedProfile?.let { runCatching { JSONObject(it) }.getOrNull() }
-                    val cachedAvatarKey = peerProfile?.optString("avatar_key")?.takeIf { !it.isNullOrBlank() && it != "null" }
-                    peerAvatar = cachedAvatarKey?.let { key ->
-                        PiMsgMedia.findCached(context, key)?.let { android.graphics.BitmapFactory.decodeFile(it.absolutePath) }
+                Box(
+                    Modifier.size(36.dp).clip(CircleShape).background(PiColors.SurfaceHigh)
+                        .clickable { view.playClick(); peerProfileOpen = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (peerAvatar != null) {
+                        Image(peerAvatar!!.asImageBitmap(), contentDescription = "Fotografia de perfil de ${title}",
+                            modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+                    } else {
+                        Icon(Icons.Filled.Person, "Perfil de ${title}", tint = PiColors.Gray, modifier = Modifier.size(22.dp))
                     }
-                    peerProfileLoading = peerProfile == null
-                    scope.launch {
-                        try {
-                            val profile = Api.get("/v1/users/${ref.otherId}")
-                            peerProfile = profile
-                            profileCache.edit().putString(ref.otherId, profile.toString()).apply()
-                            val avatarKey = profile.optString("avatar_key").takeIf { it.isNotBlank() && it != "null" }
-                            if (avatarKey == null) {
-                                peerAvatar = null
-                            } else {
-                                val cached = PiMsgMedia.findCached(context, avatarKey)
-                                if (cached != null) peerAvatar = android.graphics.BitmapFactory.decodeFile(cached.absolutePath)
-                                if (Api.hasInternet(context)) {
-                                    val downloaded = Api.download("/v1/media/$avatarKey")
-                                    val file = PiMsgMedia.store(context, avatarKey, downloaded.mime, "avatar", downloaded.bytes)
-                                    peerAvatar = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
-                                }
-                            }
-                        } catch (_: Exception) {
-                            if (peerProfile == null) peerProfileLoading = false
-                        } finally { peerProfileLoading = false }
-                    }
-                }) { Icon(Icons.Filled.Person, "Ver perfil de ${title}", tint = PiColors.White) }
+                }
+                Spacer(Modifier.size(9.dp))
             }
+            Text(title, color = PiColors.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
             IconButton(onClick = { view.playClick(); optionsOpen = true }) { Icon(PiIcons.More, "Mais opções", tint = PiColors.White) }
         }
 
@@ -899,6 +908,7 @@ private fun Bubble(m: Message, mine: Boolean, vm: ChatViewModel, onForward: (Mes
                 }
                 "image" -> ImageBody(m, vm, fg)
                 "video" -> VideoBody(m, vm, fg)
+                "audio" -> VoiceMessageBody(m, vm)
                 else -> FileBody(m, vm, fg, sub)
             }
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
@@ -1016,6 +1026,134 @@ private fun VideoBody(m: Message, vm: ChatViewModel, fg: Color) {
         if (!m.body.isNullOrBlank()) Text(m.body, color = fg, fontSize = 14.sp)
         if (thumbnail == null && id != null) {
             Text("Toque para descarregar e pré-visualizar", color = fg, fontSize = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun VoiceMessageBody(m: Message, vm: ChatViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var player by remember(m.id) { mutableStateOf<MediaPlayer?>(null) }
+    var playing by remember(m.id) { mutableStateOf(false) }
+    var loading by remember(m.id) { mutableStateOf(false) }
+    var duration by remember(m.id) { mutableStateOf(0) }
+    var position by remember(m.id) { mutableStateOf(0) }
+    var speedIndex by remember(m.id) { mutableStateOf(0) }
+    val speeds = listOf(1f, 1.5f, 2f)
+    val heard = Color(0xFF20352A)
+    val remaining = Color(0xFF9BAF9F)
+
+    DisposableEffect(player) {
+        onDispose {
+            runCatching { player?.stop() }
+            runCatching { player?.release() }
+        }
+    }
+    LaunchedEffect(player, playing) {
+        while (playing && player != null) {
+            position = runCatching { player?.currentPosition ?: 0 }.getOrDefault(0)
+            delay(100)
+        }
+    }
+
+    fun formatTime(ms: Int): String {
+        val seconds = (ms / 1000).coerceAtLeast(0)
+        return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+    }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                Modifier.size(42.dp).clip(CircleShape).background(Color(0xFF17251D))
+                    .clickable(enabled = !loading && m.mediaId != null) {
+                        val current = player
+                        if (current != null) {
+                            if (current.isPlaying) {
+                                current.pause()
+                                playing = false
+                            } else {
+                                current.start()
+                                playing = true
+                            }
+                        } else {
+                            scope.launch {
+                                loading = true
+                                try {
+                                    val file = vm.downloadMedia(m)
+                                    val mp = MediaPlayer()
+                                    mp.setDataSource(file.absolutePath)
+                                    mp.setOnPreparedListener { prepared ->
+                                        duration = prepared.duration
+                                        prepared.playbackParams = prepared.playbackParams.setSpeed(speeds[speedIndex])
+                                        prepared.start()
+                                        playing = true
+                                        loading = false
+                                    }
+                                    mp.setOnCompletionListener {
+                                        playing = false
+                                        position = duration
+                                    }
+                                    player = mp
+                                    mp.prepareAsync()
+                                } catch (_: Exception) {
+                                    loading = false
+                                    vm.showError("Não foi possível reproduzir esta mensagem de voz.")
+                                }
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (loading) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(
+                        if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (playing) "Pausar áudio" else "Reproduzir áudio",
+                        tint = Color.White,
+                        modifier = Modifier.size(25.dp),
+                    )
+                }
+            }
+            Row(
+                Modifier.weight(1f).height(34.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val amplitudes = listOf(10, 17, 23, 14, 27, 19, 12, 25, 31, 18, 12, 23, 16, 28, 20, 11, 25, 18, 30, 14, 22, 17, 27, 12, 20, 28, 15, 23)
+                amplitudes.forEachIndexed { index, height ->
+                    val fraction = (index + 1).toFloat() / amplitudes.size
+                    Box(
+                        Modifier.weight(1f).height(height.dp).clip(CircleShape)
+                            .background(if (fraction <= position.toFloat() / duration.coerceAtLeast(1)) heard else remaining),
+                    )
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(formatTime(if (duration > 0) duration else position), color = Color(0xFF536455), fontSize = 11.sp)
+            Text(
+                "${speeds[speedIndex]}x",
+                color = Color(0xFF20352A),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFFE2EEE4))
+                    .clickable {
+                        speedIndex = (speedIndex + 1) % speeds.size
+                        player?.let { mp ->
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                                runCatching { mp.playbackParams = mp.playbackParams.setSpeed(speeds[speedIndex]) }
+                            }
+                        }
+                    }
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
+            )
         }
     }
 }
