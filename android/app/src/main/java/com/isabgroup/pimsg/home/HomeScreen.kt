@@ -102,7 +102,7 @@ private const val SITE = "https://pimsg.tchilopop.com"
 private fun normalizeSearchPhone(context: android.content.Context, raw: String): String? {
     val input = raw.trim()
     if (input.isEmpty() || input.any { !it.isDigit() && it !in "+ ()-." }) return null
-    val compact = input.replace(Regex("[\\\\s().-]"), "")
+    val compact = input.replace(Regex("[\\s().-]"), "")
     val international = when {
         compact.startsWith("+") -> compact
         compact.startsWith("00") -> "+${compact.drop(2)}"
