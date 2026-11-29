@@ -70,6 +70,10 @@ class PlayBilling(
     }
 
     private fun loadProducts() {
+        if (closed || !client.isReady) {
+            scheduleReconnect()
+            return
+        }
         val products = PRODUCT_IDS.map { id ->
             QueryProductDetailsParams.Product.newBuilder()
                 .setProductId(id)
@@ -79,6 +83,7 @@ class PlayBilling(
         val params = QueryProductDetailsParams.newBuilder().setProductList(products).build()
         client.queryProductDetailsAsync(params) { result, detailsResult ->
             if (result.responseCode == BillingClient.BillingResponseCode.OK || result.responseCode == BillingClient.BillingResponseCode.ITEM_UNAVAILABLE) {
+                reconnectAttempts = 0
                 val fetched = detailsResult.productDetailsList
                 onProducts(fetched.associateBy { it.productId })
                 val missing = detailsResult.unfetchedProductList
@@ -92,36 +97,21 @@ class PlayBilling(
                         }
                         "$reason: ${items.joinToString { it.productId }}"
                     }
-                    onMessage(
-                        if (reasons.isNotBlank()) "A Google Play não devolveu os planos do PiMsg ($reasons). Confirma os IDs e activa os planos-base na Play Console; instala a app por uma faixa de teste da Google Play."
-                        else "A Google Play não devolveu nenhum plano. Confirma que os produtos estão activos e que esta instalação veio de uma faixa de teste da Google Play."
-                    )
+                    onMessage(if (reasons.isNotBlank()) "A Google Play não devolveu os planos do PiMsg ($reasons). Confirma os IDs e activa os planos-base na Play Console; instala a app por uma faixa de teste da Google Play." else "A Google Play não devolveu nenhum plano. Confirma que os produtos estão activos e que esta instalação veio de uma faixa de teste da Google Play.")
                 } else if (missing.isNotEmpty()) {
                     onMessage("${missing.size} opção(ões) de subscrição não foram encontradas na Google Play. Os planos disponíveis continuam visíveis.")
                 }
-            } else if (
-                result.responseCode == BillingClient.BillingResponseCode.SERVICE_DISCONNECTED &&
-                !reconnectAttempted
-            ) {
-                // A ligação pode cair entre o setup e a consulta dos produtos.
-                // Fazemos uma única reconexão automática para evitar ciclos infinitos.
-                reconnectAttempted = true
+            } else if (result.responseCode == BillingClient.BillingResponseCode.SERVICE_DISCONNECTED) {
                 onProducts(emptyMap())
-                onMessage("A ligação à Google Play caiu. A tentar restabelecer a ligação...")
-                connect()
+                onMessage("A ligação à Google Play caiu durante a consulta. O PiMsg vai tentar novamente.")
+                scheduleReconnect()
             } else {
                 onProducts(emptyMap())
                 val detail = result.debugMessage.takeIf { it.isNotBlank() }
-                onMessage(
-                    if (result.responseCode == BillingClient.BillingResponseCode.SERVICE_DISCONNECTED)
-                        "A Google Play continua desligada. Verifica a Play Store e tenta novamente."
-                    else
-                        "Não foi possível carregar os preços da Google Play (código ${result.responseCode}${detail?.let { ": $it" } ?: ""})."
-                )
+                onMessage("Não foi possível carregar os preços da Google Play (código ${result.responseCode}${detail?.let { ": $it" } ?: ""}).")
             }
         }
     }
-
     fun buy(activity: Activity, product: ProductDetails) {
         if (!client.isReady) {
             onMessage("A ligação à Google Play ainda não está pronta. Tenta novamente.")
