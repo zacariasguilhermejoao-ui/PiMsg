@@ -478,7 +478,7 @@ async function handle(request, env) {
     // A pesquisa por telefone é sempre exata e só encontra números verificados.
     // O número nunca é incluído no objeto público devolvido ao cliente.
     const phoneQuery = url.searchParams.get("phone") || "";
-    const byPhone = /^\\+[1-9]\\d{7,14}$/.test(phoneQuery)
+    const byPhone = /^\+[1-9]\d{7,14}$/.test(phoneQuery)
       ? await env.DB.prepare(
           `SELECT * FROM users WHERE phone_e164 = ? AND phone_verified = 1
            AND status = 'active' AND id <> ?
