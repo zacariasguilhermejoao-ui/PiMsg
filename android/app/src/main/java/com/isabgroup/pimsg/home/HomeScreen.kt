@@ -32,9 +32,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.OutlinedTextField
 import com.isabgroup.pimsg.ui.PiText as Text
 import androidx.compose.material3.TextButton
@@ -194,6 +195,7 @@ fun HomeScreen(
     var lastUserInteractionAt by remember { mutableStateOf(System.currentTimeMillis()) }
     var robotIdleTrigger by remember { mutableStateOf(0) }
     var giftIdleTrigger by remember { mutableStateOf(0) }
+    var storyAvatarKeys by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val focus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
@@ -434,6 +436,27 @@ fun HomeScreen(
     LaunchedEffect(searching) { if (searching) focus.requestFocus() }
 
     val myStories = state.myId?.let { state.stories[it] }.orEmpty()
+    val otherStories = state.stories.entries
+        .filter { it.key != state.myId && it.value.isNotEmpty() }
+        .map { entry -> entry.value.sortedBy { it.createdAt } }
+        .sortedByDescending { it.lastOrNull()?.createdAt ?: 0L }
+        .take(4)
+
+    LaunchedEffect(otherStories.map { it.firstOrNull()?.userId }) {
+        if (!Api.hasInternet(context)) return@LaunchedEffect
+        val keys = storyAvatarKeys.toMutableMap()
+        otherStories.forEach { group ->
+            val userId = group.firstOrNull()?.userId ?: return@forEach
+            if (!keys.containsKey(userId)) {
+                runCatching {
+                    val profile = Api.get("/v1/users/$userId")
+                    val key = profile.optString("avatar_key").takeIf { it.isNotBlank() && it != "null" }
+                    if (key != null) keys[userId] = key
+                }
+            }
+        }
+        storyAvatarKeys = keys
+    }
 
     Column(
         Modifier.fillMaxSize().background(PiColors.Background).systemBarsPadding()
@@ -490,7 +513,12 @@ fun HomeScreen(
         val showResults = searching && query.trim().length >= 2
 
         val online by rememberIsOnline()
-        LaunchedEffect(online) { if (online) vm.load(silent = true) }
+        LaunchedEffect(online) {
+            if (online) {
+                vm.load(silent = true)
+                vm.refreshStories()
+            }
+        }
         if (!online) OfflineBanner()
 
         state.notice?.let {
@@ -593,6 +621,25 @@ fun HomeScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                Box(Modifier.size(58.dp).clickable {
+                    pickStory.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+                        Icon(
+                            androidx.compose.material.icons.Icons.Filled.PhotoCamera,
+                            contentDescription = "Criar story",
+                            tint = PiColors.White,
+                            modifier = Modifier.size(54.dp),
+                        )
+                        Icon(
+                            androidx.compose.material.icons.Icons.Filled.Add,
+                            contentDescription = null,
+                            tint = PiColors.White,
+                            modifier = Modifier.align(Alignment.TopStart).size(17.dp)
+                                .background(PiColors.Background, CircleShape),
+                        )
+                    }
+                }
                 Box(Modifier.size(58.dp).clickable { onNavigate("bot") }, contentAlignment = Alignment.Center) {
                     RoboMascoteAnimado(estaEscrevendo = false, tamanho = 54.dp, idleTrigger = robotIdleTrigger)
                 }
@@ -602,8 +649,30 @@ fun HomeScreen(
 
         Image(
             painterResource(R.drawable.pimsg_logo), contentDescription = "PiMsg",
-            modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 14.dp).height(26.dp),
+            modifier = Modifier.align(Alignment.CenterHorizontally)
+                .padding(top = if (otherStories.isEmpty()) 14.dp else 6.dp, bottom = 6.dp).height(26.dp),
         )
+        if (otherStories.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                otherStories.forEach { group ->
+                    val story = group.last()
+                    val fresh = group.any { !it.viewed }
+                    val ring = if (fresh) Color(0xFFB7E4C7) else Color(0xFF777777)
+                    Box(
+                        Modifier.padding(horizontal = 4.dp).size(48.dp)
+                            .clip(CircleShape).border(2.dp, ring, CircleShape)
+                            .clickable { onOpenStories(group) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CachedAvatar(avatarKey = storyAvatarKeys[story.userId], modifier = Modifier.size(42.dp))
+                    }
+                }
+            }
+        }
     }
 
     if (menuOpen) {
