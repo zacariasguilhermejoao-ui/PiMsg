@@ -8,13 +8,14 @@ on:
     paths:
       - "android/**"
       - ".github/workflows/android-build.yml"
+      - "src/pages.js"
       - "icone_grupos_pro.png"
       - "icone_novas_pro.png"
       - "icone_sem_conversas.png"
       - "icone_favoritos_estrela.png"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-build-${{ github.ref }}
@@ -254,6 +255,17 @@ jobs:
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish direct APK download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: PiMsg Android - última versão
+          body: APK oficial do PiMsg, assinado pela ISAB Group. Para instalar, descarrega o ficheiro e confirma a instalação no Android.
+          files: android/app/build/outputs/apk/release/app-release.apk
+          overwrite_files: true
+          make_latest: false
+          fail_on_unmatched_files: true
 
       - name: Upload signed AAB
         uses: actions/upload-artifact@v4
