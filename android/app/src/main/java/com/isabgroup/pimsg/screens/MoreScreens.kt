@@ -2105,3 +2105,66 @@ fun BillingOrdersScreen(onBack: () -> Unit) {
         }
     }
 }
+@Composable
+fun DesktopDevicesScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var devices by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var message by remember { mutableStateOf<String?>(null) }
+    suspend fun refresh() {
+        loading = true
+        try {
+            val result = Api.get("/v1/desktop/sessions")
+            val array = result.optJSONArray("devices") ?: org.json.JSONArray()
+            devices = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+            message = null
+        } catch (_: Exception) { message = "Não foi possível carregar os computadores ligados." }
+        loading = false
+    }
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val raw = result.contents
+        if (!raw.isNullOrBlank()) {
+            val uri = runCatching { Uri.parse(raw) }.getOrNull()
+            val parts = uri?.fragment.orEmpty().split(".")
+            if (uri?.host != "pimsg.tchilopop.com" || uri.path != "/desktop/pair" || parts.size != 2) {
+                message = "Este QR Code não é válido para ligar ao PiMsg."
+            } else scope.launch {
+                try {
+                    Api.post("/v1/desktop/pair/approve", JSONObject().put("pair_id", parts[0]).put("token", parts[1]).put("device_name", "Computador"))
+                    message = "Computador ligado com sucesso."
+                    refresh()
+                } catch (_: Exception) { message = "Não foi possível ligar. O QR pode ter expirado ou já ter sido utilizado." }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { refresh() }
+    ScreenFrame("Dispositivos ligados", onBack) {
+        Text("Liga o PiMsg Web a um computador sem criar outra conta. A confirmação é feita sempre neste telemóvel.", color = PiColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(bottom = 16.dp))
+        androidx.compose.material3.Button(
+            onClick = { scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Lê o QR Code apresentado no computador").setBeepEnabled(false).setOrientationLocked(false)) },
+            modifier = Modifier.fillMaxWidth(),
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black)
+        ) { Text("Ligar computador", color = Color.Black, fontWeight = FontWeight.SemiBold) }
+        if (message != null) Text(message!!, color = PiColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
+        Section("Computadores activos")
+        when {
+            loading -> Text("A carregar…", color = PiColors.TextSecondary)
+            devices.isEmpty() -> Text("Ainda não tens computadores ligados.", color = PiColors.TextSecondary, fontSize = 14.sp)
+            else -> devices.forEach { device ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.QrCode2, contentDescription = null, tint = PiColors.Gray, modifier = Modifier.size(26.dp))
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(device.optString("device_name", "Computador"), color = PiColors.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Última actividade: " + java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale("pt","AO")).apply { timeZone = java.util.TimeZone.getTimeZone("Africa/Luanda") }.format(java.util.Date(device.optLong("last_seen_at"))), color = PiColors.TextSecondary, fontSize = 11.sp)
+                    }
+                    TextButton(onClick = { scope.launch {
+                        runCatching { Api.delete("/v1/desktop/sessions/" + device.optString("id")) }
+                        refresh()
+                        message = "A sessão do computador foi terminada."
+                    } }) { Text("Desligar", color = PiColors.White) }
+                }
+            }
+        }
+        Text("Cada QR Code só pode ser utilizado uma vez e expira em 90 segundos. Podes desligar qualquer computador nesta lista.", color = PiColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 16.dp, bottom = 24.dp))
+    }
+}
