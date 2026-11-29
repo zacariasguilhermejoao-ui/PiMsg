@@ -306,7 +306,7 @@ class HomeViewModel : ViewModel() {
         _state.update { it.copy(searching = true, searchPhone = null) }
         viewModelScope.launch {
             try {
-                val phoneParam = phoneQuery?.takeIf { it.matches(Regex("^\\\\+[1-9]\\\\d{7,14}$")) }
+                val phoneParam = phoneQuery?.takeIf { it.matches(Regex("^\\+[1-9]\\d{7,14}$")) }
                 val suffix = phoneParam?.let { "&phone=${Api.encode(it)}" }.orEmpty()
                 val json = Api.get("/v1/search?q=${Api.encode(q)}$suffix")
                 val arr = json.getJSONArray("users")
