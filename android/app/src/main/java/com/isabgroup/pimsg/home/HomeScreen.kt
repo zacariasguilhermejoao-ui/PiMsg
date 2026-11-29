@@ -5,9 +5,9 @@ import android.content.BroadcastReceiver
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
-import android.telephony.PhoneNumberUtils
 import android.telephony.TelephonyManager
-import java.util.TimeZone
+import java.util.Locale
+import com.google.i18n.phonenumbers.PhoneNumberUtil
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -104,39 +104,47 @@ private fun normalizeSearchPhone(context: android.content.Context, raw: String):
     val input = raw.trim()
     if (input.isEmpty() || input.any { !it.isDigit() && it !in "+ ()-." }) return null
     val compact = input.replace(Regex("[\\s().-]"), "")
-    val international = when {
+    val util = PhoneNumberUtil.getInstance()
+
+    // Aceita indicativo internacional com + ou 00.
+    val explicitInternational = when {
         compact.startsWith("+") -> compact
         compact.startsWith("00") -> "+${compact.drop(2)}"
         else -> null
     }
-    if (international != null) {
-        val digits = international.drop(1)
-        return international.takeIf { digits.length in 8..15 && digits.all(Char::isDigit) && digits.firstOrNull() != '0' }
+    if (explicitInternational != null) {
+        val parsed = runCatching { util.parse(explicitInternational, "ZZ") }.getOrNull() ?: return null
+        return explicitInternational.takeIf { util.isValidNumber(parsed) }
+            ?.let { util.format(parsed, PhoneNumberUtil.PhoneNumberFormat.E164) }
     }
+
     val digits = compact.filter(Char::isDigit)
     if (digits.length !in 7..15) return null
 
-    // Primeiro usa o país real do SIM/rede; idioma e fuso horário são apenas alternativas.
+    // Se escrever apenas o indicativo (ex.: 244...), reconhece-o mesmo sem +.
+    val withCountryCode = runCatching { util.parse("+$digits", "ZZ") }.getOrNull()
+    if (withCountryCode != null && util.isValidNumber(withCountryCode)) {
+        return util.format(withCountryCode, PhoneNumberUtil.PhoneNumberFormat.E164)
+    }
+
+    // Usa exatamente a mesma identificação de país da criação de conta:
+    // rede móvel, SIM e, por último, país definido no dispositivo.
     val telephony = runCatching {
         context.getSystemService(TelephonyManager::class.java)
     }.getOrNull()
-    val networkIso = runCatching { telephony?.networkCountryIso?.uppercase() }.getOrNull().orEmpty()
-    val simIso = runCatching { telephony?.simCountryIso?.uppercase() }.getOrNull().orEmpty()
-    val localeIso = context.resources.configuration.locales[0].country.uppercase()
-    val timezone = TimeZone.getDefault().id
-    val region = when {
-        networkIso.length == 2 -> networkIso
-        simIso.length == 2 -> simIso
-        localeIso.length == 2 -> localeIso
-        timezone == "Africa/Luanda" -> "AO"
-        else -> null
+    val candidates = listOf(
+        runCatching { telephony?.networkCountryIso }.getOrNull(),
+        runCatching { telephony?.simCountryIso }.getOrNull(),
+        Locale.getDefault().country,
+    )
+    val region = candidates.firstNotNullOfOrNull { candidate ->
+        candidate?.uppercase(Locale.ROOT)?.takeIf { it.length == 2 }
+            ?.takeIf { runCatching { util.getCountryCodeForRegion(it) > 0 }.getOrDefault(false) }
     } ?: return null
 
-    // Se estiver em Angola e o utilizador escrever 244 sem "+", não duplicar o indicativo.
-    if (region == "AO" && digits.length == 12 && digits.startsWith("244")) return "+$digits"
-
-    return runCatching { PhoneNumberUtils.formatNumberToE164(digits, region) }.getOrNull()
-        ?: if (region == "AO" && digits.length == 9) "+244$digits" else null
+    val parsedNational = runCatching { util.parse(digits, region) }.getOrNull() ?: return null
+    return parsedNational.takeIf { util.isValidNumber(it) }
+        ?.let { util.format(it, PhoneNumberUtil.PhoneNumberFormat.E164) }
 }
 
 private fun openSmsInvite(context: android.content.Context, phone: String, inviterName: String) {
