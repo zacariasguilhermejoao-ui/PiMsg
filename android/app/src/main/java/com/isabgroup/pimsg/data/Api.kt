@@ -43,22 +43,22 @@ object Api {
     fun encode(s: String): String = URLEncoder.encode(s, "UTF-8")
 
     // Envia um ficheiro para o R2 pela API. Devolve o id do ficheiro.
-    suspend fun upload(open: () -> java.io.InputStream?, size: Long, mime: String): String =
+    suspend fun upload(open: () -> java.io.InputStream?, size: Long, mime: String, timeoutMillis: Int = 120_000): String =
         try {
-            uploadOnce(open, size, mime, token())
+            uploadOnce(open, size, mime, token(), timeoutMillis)
         } catch (e: ApiException) {
-            if (e.code == 401) uploadOnce(open, size, mime, token(forceRefresh = true)) else throw e
+            if (e.code == 401) uploadOnce(open, size, mime, token(forceRefresh = true), timeoutMillis) else throw e
         }
 
-    private suspend fun uploadOnce(open: () -> java.io.InputStream?, size: Long, mime: String, token: String): String {
+    private suspend fun uploadOnce(open: () -> java.io.InputStream?, size: Long, mime: String, token: String, timeoutMillis: Int): String {
         return withContext(Dispatchers.IO) {
             val c = URL("$BASE/v1/media").openConnection() as HttpURLConnection
             try {
                 c.requestMethod = "PUT"
                 c.doOutput = true
                 c.setFixedLengthStreamingMode(size)
-                c.connectTimeout = 15_000
-                c.readTimeout = 120_000
+                c.connectTimeout = timeoutMillis
+                c.readTimeout = timeoutMillis
                 c.setRequestProperty("Authorization", "Bearer $token")
                 c.setRequestProperty("Content-Type", mime)
                 c.setRequestProperty("X-File-Size", size.toString())
