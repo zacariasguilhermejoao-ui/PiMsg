@@ -75,6 +75,7 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
     private var verifiedFirebaseUid: String? = FirebaseAuth.getInstance().currentUser?.uid
     private val mediaInFlight = mutableSetOf<String>()
     private val voiceRetryFiles = mutableMapOf<String, File>()
+    private val voiceRetryDurations = mutableMapOf<String, Long>()
     private var typingActive = false
     private var lastTypingPingAt = 0L
     private val translationCache = mutableMapOf<String, String?>()
@@ -330,6 +331,7 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
         }
         val id = "voice-local-" + java.util.UUID.randomUUID().toString()
         voiceRetryFiles[id] = file
+        voiceRetryDurations[id] = durationMs
         val pending = Message(
             id = id,
             senderId = _state.value.myId ?: "me",
@@ -350,7 +352,7 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
             _state.update { state -> state.copy(messages = state.messages.filterNot { it.id == messageId }, error = "Não foi possível recuperar a gravação. Grava novamente.") }
             return
         }
-        uploadVoice(messageId, file, 1L)
+        uploadVoice(messageId, file, voiceRetryDurations[messageId] ?: 1L)
     }
 
     private fun uploadVoice(messageId: String, file: File, durationMs: Long) {
@@ -366,10 +368,11 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
                     val cachedVoice = PiMsgMedia.storeFromFile(appContext, mediaId, "audio/mp4", "mensagem-de-voz.m4a", file)
                     Log.i("PiMsgVoice", "voice_saved mediaId=$mediaId size=${cachedVoice.length()} path=${cachedVoice.absolutePath}")
                     Api.post("/v1/chats/$convId/messages", JSONObject()
-                        .put("kind", "audio").put("media_id", mediaId).put("body", ""))
+                        .put("kind", "audio").put("media_id", mediaId).put("body", durationMs.toString()))
                     Log.i("PiMsgVoice", "message_created messageId=$messageId mediaId=$mediaId")
                 }
                 voiceRetryFiles.remove(messageId)
+                voiceRetryDurations.remove(messageId)
                 file.delete()
                 _state.update { state -> state.copy(messages = state.messages.filterNot { it.id == messageId }) }
                 refresh()
@@ -436,9 +439,12 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
             Log.i("PiMsgVoice", "receive_downloaded mediaId=$mediaId bytes=${data.bytes.size} mime=${data.mime}")
             val stored = PiMsgMedia.store(
                 appContext, mediaId, data.mime,
-                message.body?.takeIf { it.isNotBlank() } ?: mediaId,
+                "mensagem-de-voz.m4a",
                 data.bytes,
             )
+            if (message.kind == "audio" && (!stored.exists() || stored.length() <= 0L)) {
+                throw IllegalStateException("áudio recebido não foi guardado no cache")
+            }
             _state.update { it.copy(mediaRevision = it.mediaRevision + 1) }
             if (message.kind == "audio") Log.i("PiMsgVoice", "receive_saved mediaId=$mediaId path=${stored.absolutePath} size=${stored.length()}")
             return stored
