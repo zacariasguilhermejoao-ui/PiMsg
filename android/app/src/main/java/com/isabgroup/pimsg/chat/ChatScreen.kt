@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.ErrorOutline
 import com.isabgroup.pimsg.ui.PiText as Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -433,7 +434,7 @@ fun ChatScreen(
             }
         }
 
-        if (state.busy) {
+        if (state.busy && !state.voiceSending) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = PiColors.White)
                 Text("A preparar e enviar ficheiro...", color = PiColors.TextSecondary, fontSize = 12.sp)
@@ -1112,6 +1113,17 @@ private fun VideoBody(m: Message, vm: ChatViewModel, fg: Color) {
 
 @Composable
 private fun VoiceMessageBody(m: Message, vm: ChatViewModel) {
+    if (m.failed) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { vm.retryVoice(m.id) }.padding(vertical = 10.dp, horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Filled.ErrorOutline, "Falha no envio", tint = Color(0xFFE05A5A), modifier = Modifier.size(20.dp))
+            Text("Falhou. Toca para reenviar", color = Color(0xFFE05A5A), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        }
+        return
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var player by remember(m.id) { mutableStateOf<MediaPlayer?>(null) }
@@ -1160,11 +1172,13 @@ private fun VoiceMessageBody(m: Message, vm: ChatViewModel) {
                             scope.launch {
                                 loading = true
                                 try {
+                                    Log.i("PiMsgVoice", "playback_start messageId=${m.id} mediaId=${m.mediaId}")
                                     val file = vm.downloadMedia(m)
                                     val mp = MediaPlayer()
                                     mp.setDataSource(file.absolutePath)
                                     mp.setOnPreparedListener { prepared ->
                                         duration = prepared.duration
+                                        Log.i("PiMsgVoice", "playback_prepared messageId=${m.id} durationMs=${prepared.duration} fileSize=${file.length()}")
                                         prepared.playbackParams = prepared.playbackParams.setSpeed(speeds[speedIndex])
                                         prepared.start()
                                         playing = true
@@ -1176,7 +1190,8 @@ private fun VoiceMessageBody(m: Message, vm: ChatViewModel) {
                                     }
                                     player = mp
                                     mp.prepareAsync()
-                                } catch (_: Exception) {
+                                } catch (error: Exception) {
+                                    Log.e("PiMsgVoice", "playback_failed messageId=${m.id} mediaId=${m.mediaId} error=${error.message}", error)
                                     loading = false
                                     vm.showError("Não foi possível reproduzir esta mensagem de voz.")
                                 }
