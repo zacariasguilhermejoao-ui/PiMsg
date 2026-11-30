@@ -1113,6 +1113,17 @@ private fun VideoBody(m: Message, vm: ChatViewModel, fg: Color) {
 
 @Composable
 private fun VoiceMessageBody(m: Message, vm: ChatViewModel) {
+    if (m.pending && !m.failed) {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF9BAF9F))
+            Text("A enviar mensagem de voz...", color = Color(0xFF9BAF9F), fontSize = 13.sp)
+        }
+        return
+    }
     if (m.failed) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { vm.retryVoice(m.id) }.padding(vertical = 10.dp, horizontal = 4.dp),
@@ -1176,6 +1187,13 @@ private fun VoiceMessageBody(m: Message, vm: ChatViewModel) {
                                     val file = vm.downloadMedia(m)
                                     val mp = MediaPlayer()
                                     mp.setDataSource(file.absolutePath)
+                                    mp.setOnErrorListener { _, what, extra ->
+                                        Log.e("PiMsgVoice", "player_error messageId=${m.id} what=$what extra=$extra")
+                                        loading = false
+                                        playing = false
+                                        vm.showError("Não foi possível reproduzir esta mensagem de voz.")
+                                        true
+                                    }
                                     mp.setOnPreparedListener { prepared ->
                                         duration = prepared.duration
                                         Log.i("PiMsgVoice", "playback_prepared messageId=${m.id} durationMs=${prepared.duration} fileSize=${file.length()}")
