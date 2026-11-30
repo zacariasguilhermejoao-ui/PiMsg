@@ -363,7 +363,8 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
                     Log.i("PiMsgVoice", "send_started messageId=$messageId size=${file.length()} durationMs=$durationMs mime=audio/mp4")
                     val mediaId = Api.upload({ FileInputStream(file) }, file.length(), "audio/mp4", timeoutMillis = 20_000)
                     Log.i("PiMsgVoice", "upload_succeeded messageId=$messageId mediaId=$mediaId")
-                    PiMsgMedia.storeFromFile(appContext, mediaId, "audio/mp4", "mensagem-de-voz.m4a", file)
+                    val cachedVoice = PiMsgMedia.storeFromFile(appContext, mediaId, "audio/mp4", "mensagem-de-voz.m4a", file)
+                    Log.i("PiMsgVoice", "voice_saved mediaId=$mediaId size=${cachedVoice.length()} path=${cachedVoice.absolutePath}")
                     Api.post("/v1/chats/$convId/messages", JSONObject()
                         .put("kind", "audio").put("media_id", mediaId).put("body", ""))
                     Log.i("PiMsgVoice", "message_created messageId=$messageId mediaId=$mediaId")
@@ -441,6 +442,9 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
             _state.update { it.copy(mediaRevision = it.mediaRevision + 1) }
             if (message.kind == "audio") Log.i("PiMsgVoice", "receive_saved mediaId=$mediaId path=${stored.absolutePath} size=${stored.length()}")
             return stored
+        } catch (error: Exception) {
+            if (message.kind == "audio") Log.e("PiMsgVoice", "receive_failed mediaId=$mediaId error=${error.message}", error)
+            throw error
         } finally {
             synchronized(mediaInFlight) { mediaInFlight.remove(mediaId) }
         }
