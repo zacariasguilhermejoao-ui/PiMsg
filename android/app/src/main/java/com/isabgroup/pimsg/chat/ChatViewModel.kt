@@ -361,7 +361,7 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
                 withTimeout(20_000L) {
                     if (!file.exists() || file.length() <= 0L) throw IllegalStateException("ficheiro de áudio vazio")
                     Log.i("PiMsgVoice", "send_started messageId=$messageId size=${file.length()} durationMs=$durationMs mime=audio/mp4")
-                    val mediaId = Api.upload({ FileInputStream(file) }, file.length(), "audio/mp4")
+                    val mediaId = Api.upload({ FileInputStream(file) }, file.length(), "audio/mp4", timeoutMillis = 20_000)
                     Log.i("PiMsgVoice", "upload_succeeded messageId=$messageId mediaId=$mediaId")
                     PiMsgMedia.storeFromFile(appContext, mediaId, "audio/mp4", "mensagem-de-voz.m4a", file)
                     Api.post("/v1/chats/$convId/messages", JSONObject()
