@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.media.MediaRecorder
 import android.media.MediaPlayer
 import android.media.MediaMetadataRetriever
+import android.util.Log
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
 import android.os.Build
@@ -54,6 +55,8 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
@@ -166,6 +169,9 @@ fun ChatScreen(
     var recording by remember { mutableStateOf(false) }
     var voiceRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var voiceFile by remember { mutableStateOf<File?>(null) }
+    var voiceStartedAt by remember { mutableStateOf(0L) }
+    var voiceElapsedMs by remember { mutableStateOf(0L) }
+    var voiceLevel by remember { mutableStateOf(0) }
 
     fun startVoiceRecording() {
         try {
@@ -182,9 +188,13 @@ fun ChatScreen(
             recorder.start()
             voiceFile = file
             voiceRecorder = recorder
+            voiceStartedAt = System.currentTimeMillis()
+            voiceElapsedMs = 0L
+            voiceLevel = 0
             recording = true
-            info = "A gravar mensagem de voz. Toque em parar para enviar."
-        } catch (_: Exception) {
+            Log.i("PiMsgVoice", "recording_started path=${file.absolutePath}")
+        } catch (error: Exception) {
+            Log.e("PiMsgVoice", "recording_start_failed error=${error.message}", error)
             recording = false
             voiceRecorder?.release()
             voiceRecorder = null
@@ -197,20 +207,63 @@ fun ChatScreen(
     fun stopVoiceRecording() {
         val recorder = voiceRecorder
         val file = voiceFile
+        val elapsed = (System.currentTimeMillis() - voiceStartedAt).coerceAtLeast(0L)
         voiceRecorder = null
         recording = false
-        runCatching { recorder?.stop() }
-        runCatching { recorder?.release() }
         voiceFile = null
-        info = null
-        if (file != null && file.exists() && file.length() > 1024L) {
-            runCatching {
-                val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-                vm.sendMedia(cr, uri, "audio") { file.delete() }
-            }.onFailure { vm.showError("Não foi possível preparar a mensagem de voz.") }
-        } else {
+        val stopped = try {
+            recorder?.stop()
+            true
+        } catch (error: Exception) {
+            Log.e("PiMsgVoice", "recording_stop_failed error=${error.message}", error)
+            false
+        } finally {
+            runCatching { recorder?.release() }
+        }
+        if (!stopped || file == null || !file.exists() || file.length() <= 0L) {
+            Log.e("PiMsgVoice", "recording_validation_failed stopped=$stopped exists=${file?.exists()} size=${file?.length()}")
             file?.delete()
-            vm.showError("A gravação ficou demasiado curta. Tente novamente.")
+            vm.showError("Não foi possível gravar")
+            return
+        }
+        val durationMs = runCatching {
+            val metadata = MediaMetadataRetriever()
+            try {
+                metadata.setDataSource(file.absolutePath)
+                metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            } finally {
+                metadata.release()
+            }
+        }.getOrElse { error ->
+            Log.e("PiMsgVoice", "recording_duration_read_failed path=${file.absolutePath}", error)
+            0L
+        }
+        Log.i("PiMsgVoice", "recording_stopped size=${file.length()} durationMs=$durationMs elapsedMs=$elapsed")
+        if (durationMs <= 0L) {
+            file.delete()
+            vm.showError("Não foi possível gravar")
+            return
+        }
+        vm.sendVoice(file, durationMs)
+    }
+
+    fun cancelVoiceRecording() {
+        val recorder = voiceRecorder
+        val file = voiceFile
+        voiceRecorder = null
+        voiceFile = null
+        recording = false
+        runCatching { recorder?.reset() }
+        runCatching { recorder?.release() }
+        file?.delete()
+        Log.i("PiMsgVoice", "recording_cancelled")
+    }
+
+    LaunchedEffect(recording) {
+        while (recording) {
+            voiceElapsedMs = (System.currentTimeMillis() - voiceStartedAt).coerceAtLeast(0L)
+            voiceLevel = runCatching { voiceRecorder?.maxAmplitude ?: 0 }.getOrDefault(0)
+            delay(100)
         }
     }
 
@@ -386,12 +439,6 @@ fun ChatScreen(
                 Text("A preparar e enviar ficheiro...", color = PiColors.TextSecondary, fontSize = 12.sp)
             }
         }
-        if (recording) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(13.dp), strokeWidth = 2.dp, color = PiColors.Danger)
-                Text("A gravar mensagem de voz...", color = PiColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
-            }
-        }
         if (state.receivingMedia) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = PiColors.Gray)
@@ -412,61 +459,94 @@ fun ChatScreen(
             Text("$name está a escrever…", color = PiColors.TextSecondary, fontSize = 12.sp,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 3.dp))
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
-            IconButton(onClick = { view.playClick(); attachOpen = true }, enabled = !state.busy) {
-                Icon(PiIcons.Plus, "Anexar", tint = PiColors.White)
-            }
-            Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(PiColors.Surface)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+        if (recording) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                BasicTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    textStyle = TextStyle(color = PiColors.White, fontSize = 16.sp),
-                    cursorBrush = SolidColor(PiColors.White),
-                    maxLines = 5,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    decorationBox = { inner ->
-                        if (text.isEmpty()) Text("Mensagem", color = PiColors.Gray, fontSize = 16.sp)
-                        inner()
-                    },
-                )
-            }
-            IconButton(
-                onClick = {
-                    view.playClick()
-                    if (recording) stopVoiceRecording()
-                    else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startVoiceRecording()
-                    else requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
-                },
-                enabled = !state.busy,
-            ) {
-                Icon(if (recording) Icons.Filled.Stop else Icons.Filled.Mic,
-                    if (recording) "Parar e enviar áudio" else "Gravar mensagem de voz",
-                    tint = if (recording) PiColors.Danger else PiColors.White)
-            }
-            if (isGroup) {
-                IconButton(onClick = {
-                    view.playClick()
-                    scheduledAt = System.currentTimeMillis() + 3600000L
-                    scheduleDialogOpen = true
-                    scheduledError = null
-                }, enabled = text.isNotBlank() && !state.busy) {
-                    Icon(Icons.Filled.Schedule, "Agendar mensagem", tint = if (text.isNotBlank()) PiColors.White else PiColors.Gray)
+                IconButton(onClick = { view.playClick(); cancelVoiceRecording() }, modifier = Modifier.size(44.dp)) {
+                    Icon(Icons.Filled.DeleteOutline, "Cancelar gravação", tint = PiColors.Danger, modifier = Modifier.size(25.dp))
                 }
+                Row(
+                    Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(26.dp))
+                        .background(Color(0xFF202329)).padding(horizontal = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFF4D55)))
+                    val seconds = (voiceElapsedMs / 1000L).toInt()
+                    Text("${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}", color = PiColors.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Row(Modifier.weight(1f).height(27.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val heights = listOf(8, 13, 19, 11, 22, 15, 9, 18, 24, 13, 20, 10, 16, 23, 12, 18, 9, 21, 14, 19)
+                        heights.forEachIndexed { index, height ->
+                            val boost = (voiceLevel / 12000).coerceIn(0, 12)
+                            val animatedHeight = (height + if (index % 3 == (voiceElapsedMs / 100L % 3).toInt()) boost else 0).coerceAtMost(27)
+                            Box(Modifier.weight(1f).height(animatedHeight.dp).clip(CircleShape)
+                                .background(if (index >= heights.size - 4) Color(0xFFFF5962) else Color(0xFF9BAF9F)))
+                        }
+                    }
+                }
+                Box(
+                    Modifier.size(46.dp).clip(CircleShape).background(PiColors.White)
+                        .clickable { view.playClick(); stopVoiceRecording() },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Filled.Send, "Parar e enviar áudio", tint = Color.Black, modifier = Modifier.size(21.dp)) }
             }
-            Spacer(Modifier.size(8.dp))
-            Box(
-                Modifier.size(46.dp).clip(CircleShape).background(PiColors.White)
-                    .clickable(enabled = text.isNotBlank() && !state.busy) {
+        } else {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
+                IconButton(onClick = { view.playClick(); attachOpen = true }, enabled = !state.busy) {
+                    Icon(PiIcons.Plus, "Anexar", tint = PiColors.White)
+                }
+                Box(
+                    Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(PiColors.Surface)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    BasicTextField(
+                        value = text,
+                        onValueChange = { text = it },
+                        textStyle = TextStyle(color = PiColors.White, fontSize = 16.sp),
+                        cursorBrush = SolidColor(PiColors.White),
+                        maxLines = 5,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        decorationBox = { inner ->
+                            if (text.isEmpty()) Text("Mensagem", color = PiColors.Gray, fontSize = 16.sp)
+                            inner()
+                        },
+                    )
+                }
+                IconButton(
+                    onClick = {
                         view.playClick()
-                        vm.sendText(text)
-                        text = ""
-                        onShareConsumed()
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startVoiceRecording()
+                        else requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
                     },
-                contentAlignment = Alignment.Center,
-            ) { Icon(PiIcons.Send, "Enviar", tint = Color.Black) }
+                    enabled = !state.busy,
+                ) {
+                    Icon(Icons.Filled.Mic, "Gravar mensagem de voz", tint = PiColors.White)
+                }
+                if (isGroup) {
+                    IconButton(onClick = {
+                        view.playClick()
+                        scheduledAt = System.currentTimeMillis() + 3600000L
+                        scheduleDialogOpen = true
+                        scheduledError = null
+                    }, enabled = text.isNotBlank() && !state.busy) {
+                        Icon(Icons.Filled.Schedule, "Agendar mensagem", tint = if (text.isNotBlank()) PiColors.White else PiColors.Gray)
+                    }
+                }
+                Spacer(Modifier.size(8.dp))
+                Box(
+                    Modifier.size(46.dp).clip(CircleShape).background(PiColors.White)
+                        .clickable(enabled = text.isNotBlank() && !state.busy) {
+                            view.playClick()
+                            vm.sendText(text)
+                            text = ""
+                            onShareConsumed()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(PiIcons.Send, "Enviar", tint = Color.Black) }
+            }
         }
     }
 
