@@ -5,6 +5,7 @@ import android.media.MediaMetadataRetriever
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.Log
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.runtime.mutableStateMapOf
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
@@ -40,6 +42,7 @@ data class Message(
     val expiresAt: Long? = null,
     val pending: Boolean = false,
     val translatedBody: String? = null,
+    val failed: Boolean = false,
 )
 
 data class ChatState(
@@ -51,6 +54,7 @@ data class ChatState(
     val typingName: String? = null,
     val mediaRevision: Int = 0,
     val receivingMedia: Boolean = false,
+    val voiceSending: Boolean = false,
 )
 
 private const val MAX_MEDIA = 50L * 1024 * 1024
@@ -70,6 +74,7 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
     private var identityVerified = false
     private var verifiedFirebaseUid: String? = FirebaseAuth.getInstance().currentUser?.uid
     private val mediaInFlight = mutableSetOf<String>()
+    private val voiceRetryFiles = mutableMapOf<String, File>()
     private var typingActive = false
     private var lastTypingPingAt = 0L
     private val translationCache = mutableMapOf<String, String?>()
@@ -316,6 +321,69 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
         }
     }
 
+    fun sendVoice(file: File, durationMs: Long) {
+        if (!file.exists() || file.length() <= 0L || durationMs <= 0L) {
+            Log.e("PiMsgVoice", "recording_validation_failed exists=${file.exists()} size=${file.length()} durationMs=$durationMs")
+            file.delete()
+            showError("Não foi possível gravar")
+            return
+        }
+        val id = "voice-local-" + java.util.UUID.randomUUID().toString()
+        voiceRetryFiles[id] = file
+        val pending = Message(
+            id = id,
+            senderId = _state.value.myId ?: "me",
+            kind = "audio",
+            body = "",
+            mediaId = null,
+            createdAt = System.currentTimeMillis(),
+            pending = true,
+        )
+        _state.update { it.copy(messages = (it.messages + pending).sortedByDescending { m -> m.createdAt }, error = null) }
+        uploadVoice(id, file, durationMs)
+    }
+
+    fun retryVoice(messageId: String) {
+        val file = voiceRetryFiles[messageId]
+        if (file == null || !file.exists() || file.length() <= 0L) {
+            Log.e("PiMsgVoice", "retry_file_missing messageId=$messageId")
+            _state.update { state -> state.copy(messages = state.messages.filterNot { it.id == messageId }, error = "Não foi possível recuperar a gravação. Grava novamente.") }
+            return
+        }
+        uploadVoice(messageId, file, 1L)
+    }
+
+    private fun uploadVoice(messageId: String, file: File, durationMs: Long) {
+        viewModelScope.launch {
+            _state.update { state -> state.copy(busy = true, voiceSending = true, error = null,
+                messages = state.messages.map { if (it.id == messageId) it.copy(failed = false) else it }) }
+            try {
+                withTimeout(20_000L) {
+                    if (!file.exists() || file.length() <= 0L) throw IllegalStateException("ficheiro de áudio vazio")
+                    Log.i("PiMsgVoice", "send_started messageId=$messageId size=${file.length()} durationMs=$durationMs mime=audio/mp4")
+                    val mediaId = Api.upload({ FileInputStream(file) }, file.length(), "audio/mp4")
+                    Log.i("PiMsgVoice", "upload_succeeded messageId=$messageId mediaId=$mediaId")
+                    PiMsgMedia.storeFromFile(appContext, mediaId, "audio/mp4", "mensagem-de-voz.m4a", file)
+                    Api.post("/v1/chats/$convId/messages", JSONObject()
+                        .put("kind", "audio").put("media_id", mediaId).put("body", ""))
+                    Log.i("PiMsgVoice", "message_created messageId=$messageId mediaId=$mediaId")
+                }
+                voiceRetryFiles.remove(messageId)
+                file.delete()
+                _state.update { state -> state.copy(messages = state.messages.filterNot { it.id == messageId }) }
+                refresh()
+            } catch (error: Exception) {
+                Log.e("PiMsgVoice", "send_failed messageId=$messageId size=${file.length()} error=${error.message}", error)
+                _state.update { state -> state.copy(
+                    messages = state.messages.map { if (it.id == messageId) it.copy(failed = true) else it },
+                    error = null,
+                ) }
+            } finally {
+                _state.update { it.copy(busy = false, voiceSending = false) }
+            }
+        }
+    }
+
     fun deleteForMe(message: Message) {
         // Esta acção remove apenas a cópia guardada neste telemóvel e não volta no próximo sync.
         local.hideMessage(convId, message.id)
@@ -361,13 +429,17 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
         }
         try {
             PiMsgMedia.findCached(appContext, mediaId)?.let { return it }
+            Log.i("PiMsgVoice", "receive_started mediaId=$mediaId")
             val data = Api.download("/v1/media/$mediaId")
+            if (message.kind == "audio" && data.bytes.isEmpty()) throw IllegalStateException("áudio recebido vazio")
+            Log.i("PiMsgVoice", "receive_downloaded mediaId=$mediaId bytes=${data.bytes.size} mime=${data.mime}")
             val stored = PiMsgMedia.store(
                 appContext, mediaId, data.mime,
                 message.body?.takeIf { it.isNotBlank() } ?: mediaId,
                 data.bytes,
             )
             _state.update { it.copy(mediaRevision = it.mediaRevision + 1) }
+            if (message.kind == "audio") Log.i("PiMsgVoice", "receive_saved mediaId=$mediaId path=${stored.absolutePath} size=${stored.length()}")
             return stored
         } finally {
             synchronized(mediaInFlight) { mediaInFlight.remove(mediaId) }
