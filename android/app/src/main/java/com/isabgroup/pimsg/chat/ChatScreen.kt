@@ -103,6 +103,8 @@ import com.isabgroup.pimsg.ui.PiColors
 import com.isabgroup.pimsg.ui.PiIcons
 import com.isabgroup.pimsg.ui.playClick
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -391,7 +393,13 @@ fun ChatScreen(
                 }
                 Spacer(Modifier.size(9.dp))
             }
-            Text(title, color = PiColors.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+            Text(title, color = PiColors.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            if (peerProfile?.optBoolean("verified_badge") == true) {
+                Box(Modifier.padding(start = 5.dp).size(17.dp).clip(CircleShape).background(Color(0xFF2589F5)), contentAlignment = Alignment.Center) {
+                    Text("✓", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.weight(1f))
             IconButton(onClick = { view.playClick(); optionsOpen = true }) { Icon(PiIcons.More, "Mais opções", tint = PiColors.White) }
         }
 
@@ -1187,31 +1195,41 @@ private fun VoiceMessageBody(m: Message, vm: ChatViewModel) {
                                     val file = vm.downloadMedia(m)
                                     val mp = MediaPlayer()
                                     mp.setDataSource(file.absolutePath)
+                                    if (!file.exists() || file.length() <= 0L) throw IllegalStateException("ficheiro local de áudio vazio")
+                                    val metadata = MediaMetadataRetriever()
+                                    try {
+                                        metadata.setDataSource(file.absolutePath)
+                                        duration = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toIntOrNull() ?: 0
+                                    } finally { metadata.release() }
+                                    val preparedResult = CompletableDeferred<Unit>()
                                     mp.setOnErrorListener { _, what, extra ->
                                         Log.e("PiMsgVoice", "player_error messageId=${m.id} what=$what extra=$extra")
+                                        if (!preparedResult.isCompleted) preparedResult.completeExceptionally(IllegalStateException("MediaPlayer error $what/$extra"))
                                         loading = false
                                         playing = false
-                                        vm.showError("Não foi possível reproduzir esta mensagem de voz.")
                                         true
                                     }
                                     mp.setOnPreparedListener { prepared ->
                                         duration = prepared.duration
                                         Log.i("PiMsgVoice", "playback_prepared messageId=${m.id} durationMs=${prepared.duration} fileSize=${file.length()}")
-                                        prepared.playbackParams = prepared.playbackParams.setSpeed(speeds[speedIndex])
+                                        runCatching { prepared.playbackParams = prepared.playbackParams.setSpeed(speeds[speedIndex]) }
                                         prepared.start()
                                         playing = true
                                         loading = false
+                                        if (!preparedResult.isCompleted) preparedResult.complete(Unit)
                                     }
-                                    mp.setOnCompletionListener {
-                                        playing = false
-                                        position = duration
-                                    }
+                                    mp.setOnCompletionListener { playing = false; position = duration }
                                     player = mp
+                                    Log.i("PiMsgVoice", "playback_prepare_started messageId=${m.id} path=${file.absolutePath} bytes=${file.length()}")
                                     mp.prepareAsync()
+                                    withTimeout(15_000L) { preparedResult.await() }
                                 } catch (error: Exception) {
                                     Log.e("PiMsgVoice", "playback_failed messageId=${m.id} mediaId=${m.mediaId} error=${error.message}", error)
+                                    runCatching { player?.release() }
+                                    player = null
                                     loading = false
-                                    vm.showError("Não foi possível reproduzir esta mensagem de voz.")
+                                    playing = false
+                                    vm.showError("Não foi possível reproduzir esta mensagem de voz. Toca para tentar novamente.")
                                 }
                             }
                         }
