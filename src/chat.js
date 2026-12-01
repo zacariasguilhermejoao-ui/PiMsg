@@ -342,11 +342,17 @@ export async function handleChat(request, env, me, path, method) {
         "DELETE FROM messages WHERE conversation_id = ? AND expires_at IS NOT NULL AND expires_at <= ?"
       ).bind(convId, now).run();
       const r = await env.DB.prepare(
-        `SELECT id, sender_id, kind, body, media_id, reply_to_id, created_at, edited_at, expires_at
-         FROM messages WHERE conversation_id = ? AND deleted_at IS NULL
-           AND (expires_at IS NULL OR expires_at > ?) AND created_at < ? AND created_at >= ?
-         ORDER BY created_at DESC LIMIT ?`
-      ).bind(convId, now, before, floor, limit).all();
+        `SELECT m.id, m.sender_id, m.kind, m.body, m.media_id, m.reply_to_id, m.created_at, m.edited_at, m.expires_at,
+           CASE WHEN m.sender_id = ? AND NOT EXISTS (
+             SELECT 1 FROM conversation_members cm_read
+             WHERE cm_read.conversation_id = m.conversation_id
+               AND cm_read.user_id <> ? AND cm_read.left_at IS NULL
+               AND COALESCE(cm_read.last_read_at, 0) < m.created_at
+           ) THEN 1 ELSE 0 END AS read_by_peer
+         FROM messages m WHERE m.conversation_id = ? AND m.deleted_at IS NULL
+           AND (m.expires_at IS NULL OR m.expires_at > ?) AND m.created_at < ? AND m.created_at >= ?
+         ORDER BY m.created_at DESC LIMIT ?`
+      ).bind(me.id, me.id, convId, now, before, floor, limit).all();
       return json({ messages: r.results });
     }
 
