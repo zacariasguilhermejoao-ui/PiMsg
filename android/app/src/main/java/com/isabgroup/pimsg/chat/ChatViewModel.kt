@@ -43,6 +43,7 @@ data class Message(
     val pending: Boolean = false,
     val translatedBody: String? = null,
     val failed: Boolean = false,
+    val readByPeer: Boolean = false,
 )
 
 data class ChatState(
@@ -120,7 +121,8 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
                 if (local.isHidden(convId, messageId)) return@mapNotNull null
                 Message(messageId, o.getString("sender_id"), o.getString("kind"),
                     o.str("body"), o.str("media_id"), o.getLong("created_at"),
-                    if (o.isNull("expires_at")) null else o.optLong("expires_at"))
+                    if (o.isNull("expires_at")) null else o.optLong("expires_at"),
+                    readByPeer = o.optBoolean("read_by_peer"))
             }
             local.saveServer(convId, serverMessages)
             val mediaToReceive = serverMessages.filter { it.mediaId != null && !isMediaCached(it.mediaId) }.take(12)
@@ -367,14 +369,18 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
                     Log.i("PiMsgVoice", "upload_succeeded messageId=$messageId mediaId=$mediaId")
                     val cachedVoice = PiMsgMedia.storeFromFile(appContext, mediaId, "audio/mp4", "mensagem-de-voz.m4a", file)
                     Log.i("PiMsgVoice", "voice_saved mediaId=$mediaId size=${cachedVoice.length()} path=${cachedVoice.absolutePath}")
-                    Api.post("/v1/chats/$convId/messages", JSONObject()
+                    val created = Api.post("/v1/chats/$convId/messages", JSONObject()
                         .put("kind", "audio").put("media_id", mediaId).put("body", durationMs.toString()))
-                    Log.i("PiMsgVoice", "message_created messageId=$messageId mediaId=$mediaId")
+                    val serverMessageId = created.optString("id")
+                    if (serverMessageId.isBlank()) throw IllegalStateException("servidor não devolveu o ID da mensagem")
+                    Log.i("PiMsgVoice", "message_created messageId=$serverMessageId mediaId=$mediaId")
+                    _state.update { state -> state.copy(messages = state.messages.map { item ->
+                        if (item.id == messageId) item.copy(id = serverMessageId, mediaId = mediaId, body = durationMs.toString(), pending = false, failed = false) else item
+                    }.sortedByDescending { it.createdAt }) }
                 }
                 voiceRetryFiles.remove(messageId)
                 voiceRetryDurations.remove(messageId)
                 file.delete()
-                _state.update { state -> state.copy(messages = state.messages.filterNot { it.id == messageId }) }
                 refresh()
             } catch (error: Exception) {
                 Log.e("PiMsgVoice", "send_failed messageId=$messageId size=${file.length()} error=${error.message}", error)
