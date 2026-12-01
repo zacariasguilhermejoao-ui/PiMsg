@@ -7,7 +7,10 @@
       "namespace": "android_app",
       "package_name": "com.pimsg.isabstudio",
       "sha256_cert_fingerprints": [
-        "9D:39:D4:81:D4:79:B6:7B:D4:E6:04:98:83:E9:B7:F1:86:82:36:CB:C7:5B:EC:14:0B:A0:ED:B0:24:72:8D:FB"
+        "9D:39:D4:81:D4:79:B6:7B:D4:E6:04:98:83:E9:B7:F1:86:82:36:CB:C7:5B:EC:14:0B:A0:ED:B0:24:72:8D:FB",
+        "60:F7:FF:5C:8E:EB:A2:4D:D1:DC:F0:16:5F:32:36:2D:C1:B4:97:39:AF:39:52:ED:C0:83:48:FA:B1:6A:89:2B",
+        "C4:D9:DB:6D:D1:BC:C6:EF:92:08:17:22:A6:44:BF:7B:A3:46:10:34:07:AA:A3:47:54:43:4D:41:06:E5:27:FC",
+        "9C:11:B3:FB:FE:4D:D1:ED:C1:F5:48:0F:ED:09:62:47:BB:71:7C:20:75:F0:CF:11:60:EE:32:66:B5:19:59:78"
       ]
     }
   }
