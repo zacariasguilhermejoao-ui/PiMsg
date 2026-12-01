@@ -1125,13 +1125,20 @@ private fun VideoBody(m: Message, vm: ChatViewModel, fg: Color) {
 @Composable
 private fun VoiceMessageBody(m: Message, vm: ChatViewModel) {
     if (m.pending && !m.failed) {
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-        ) {
-            androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFF9BAF9F))
-            Text("A enviar mensagem de voz...", color = Color(0xFF9BAF9F), fontSize = 13.sp)
+        val millis = m.body?.toLongOrNull()?.toInt() ?: 0
+        val seconds = (millis / 1000).coerceAtLeast(0)
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFE0F8D9)).padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF17251D)), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(17.dp), strokeWidth = 2.dp, color = Color.White)
+            }
+            Row(Modifier.weight(1f).height(28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                val bars = listOf(8, 14, 21, 12, 25, 17, 10, 22, 15, 26, 12, 19, 9, 23, 16, 25, 11, 18)
+                bars.forEach { h -> Box(Modifier.weight(1f).height(h.dp).clip(CircleShape).background(Color(0xFF8DAA91))) }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(seconds.toString(), color = Color(0xFF34483A), fontSize = 11.sp)
+                Text("A enviar", color = Color(0xFF65796A), fontSize = 10.sp)
+            }
         }
         return
     }
