@@ -338,7 +338,7 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
             id = id,
             senderId = _state.value.myId ?: "me",
             kind = "audio",
-            body = "",
+            body = durationMs.toString(),
             mediaId = null,
             createdAt = System.currentTimeMillis(),
             pending = true,
@@ -440,7 +440,7 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
         try {
             PiMsgMedia.findCached(appContext, mediaId)?.let { return it }
             Log.i("PiMsgVoice", "receive_started mediaId=$mediaId")
-            val data = Api.download("/v1/media/$mediaId")
+            val data = withTimeout(30_000L) { Api.download("/v1/media/$mediaId") }
             if (message.kind == "audio" && data.bytes.isEmpty()) throw IllegalStateException("áudio recebido vazio")
             Log.i("PiMsgVoice", "receive_downloaded mediaId=$mediaId bytes=${data.bytes.size} mime=${data.mime}")
             val stored = PiMsgMedia.store(
