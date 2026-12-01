@@ -10,7 +10,7 @@ import android.database.sqlite.SQLiteOpenHelper
  * A base fica no armazenamento privado da aplicação e sobrevive ao fecho/reinício do telefone.
  */
 internal class LocalChatStore(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "pimsg_local.db", null, 2) {
+    SQLiteOpenHelper(context.applicationContext, "pimsg_local.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -23,7 +23,8 @@ internal class LocalChatStore(context: Context) :
                 media_id TEXT,
                 created_at INTEGER NOT NULL,
                 expires_at INTEGER,
-                pending INTEGER NOT NULL DEFAULT 0
+                pending INTEGER NOT NULL DEFAULT 0,
+                read_by_peer INTEGER NOT NULL DEFAULT 0
             )"""
         )
         db.execSQL("CREATE INDEX messages_conversation_time ON messages(conversation_id, created_at DESC)")
@@ -36,6 +37,7 @@ internal class LocalChatStore(context: Context) :
             db.execSQL("CREATE TABLE IF NOT EXISTS hidden_messages (message_id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, hidden_at INTEGER NOT NULL)")
             db.execSQL("CREATE INDEX IF NOT EXISTS hidden_messages_conversation ON hidden_messages(conversation_id)")
         }
+        if (oldVersion < 3) db.execSQL("ALTER TABLE messages ADD COLUMN read_by_peer INTEGER NOT NULL DEFAULT 0")
     }
 
     @Synchronized
@@ -43,7 +45,7 @@ internal class LocalChatStore(context: Context) :
         val result = mutableListOf<Message>()
         readableDatabase.query(
             "messages",
-            arrayOf("id", "sender_id", "kind", "body", "media_id", "created_at", "expires_at", "pending"),
+            arrayOf("id", "sender_id", "kind", "body", "media_id", "created_at", "expires_at", "pending", "read_by_peer"),
             "conversation_id = ? AND (expires_at IS NULL OR expires_at > ?)",
             arrayOf(conversationId, System.currentTimeMillis().toString()),
             null, null, "created_at DESC"
@@ -58,6 +60,7 @@ internal class LocalChatStore(context: Context) :
                     createdAt = c.getLong(5),
                     expiresAt = if (c.isNull(6)) null else c.getLong(6),
                     pending = c.getInt(7) == 1,
+                    readByPeer = c.getInt(8) == 1,
                 )
             }
         }
@@ -82,6 +85,7 @@ internal class LocalChatStore(context: Context) :
                     put("created_at", message.createdAt)
                     if (message.expiresAt == null) putNull("expires_at") else put("expires_at", message.expiresAt)
                     put("pending", 0)
+                    put("read_by_peer", if (message.readByPeer) 1 else 0)
                 }
                 db.insertWithOnConflict("messages", null, values, SQLiteDatabase.CONFLICT_REPLACE)
             }
