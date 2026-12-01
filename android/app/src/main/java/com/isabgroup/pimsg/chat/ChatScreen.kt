@@ -1002,6 +1002,9 @@ private fun Bubble(m: Message, mine: Boolean, vm: ChatViewModel, onForward: (Mes
             }
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 Text(timeFormat.format(Date(m.createdAt)), color = sub, fontSize = 11.sp)
+                if (mine && m.kind != "system" && !m.pending) {
+                    Text(if (m.readByPeer) "✓✓" else "✓", color = if (m.readByPeer) Color(0xFF45A8F5) else sub, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
                 Box {
                     IconButton(onClick = { actionsOpen = true }, modifier = Modifier.size(26.dp)) {
                         Icon(Icons.Filled.MoreVert, "Opções da mensagem", tint = sub, modifier = Modifier.size(17.dp))
@@ -1148,7 +1151,7 @@ private fun VoiceMessageBody(m: Message, vm: ChatViewModel) {
     var player by remember(m.id) { mutableStateOf<MediaPlayer?>(null) }
     var playing by remember(m.id) { mutableStateOf(false) }
     var loading by remember(m.id) { mutableStateOf(false) }
-    var duration by remember(m.id) { mutableStateOf(0) }
+    var duration by remember(m.id) { mutableStateOf(m.body?.toLongOrNull()?.coerceIn(0L, Int.MAX_VALUE.toLong())?.toInt() ?: 0) }
     var position by remember(m.id) { mutableStateOf(0) }
     var speedIndex by remember(m.id) { mutableStateOf(0) }
     val speeds = listOf(1f, 1.5f, 2f)
