@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.pimsg.isabstudio",
+      "sha256_cert_fingerprints": [
+        "9D:39:D4:81:D4:79:B6:7B:D4:E6:04:98:83:E9:B7:F1:86:82:36:CB:C7:5B:EC:14:0B:A0:ED:B0:24:72:8D:FB"
+      ]
+    }
+  }
+]
