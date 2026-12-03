@@ -283,8 +283,10 @@ fun AuthScreen(onSignedIn: () -> Unit) {
             busy = true
             error = null
             notice = null
+            var accountCreated = false
             try {
                 auth.createUserWithEmailAndPassword(address, loginPassword).await()
+                accountCreated = true
                 val user = auth.currentUser ?: throw IllegalStateException("Conta criada sem sessão Firebase.")
                 user.sendEmailVerification().await()
                 auth.signOut()
@@ -293,6 +295,7 @@ fun AuthScreen(onSignedIn: () -> Unit) {
                 showEmailLogin = false
                 notice = "Conta criada. Enviámos um link de confirmação para $address. Confirme o e-mail e depois entre com a sua palavra-passe."
             } catch (e: Exception) {
+                if (accountCreated) auth.signOut()
                 error = when {
                     e.message?.contains("already in use", ignoreCase = true) == true ->
                         "Este e-mail já está associado a uma conta. Entre ou recupere a palavra-passe."
