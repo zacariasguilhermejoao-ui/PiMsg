@@ -121,8 +121,11 @@ fun AuthScreen(onSignedIn: () -> Unit) {
     var mfaResolver by remember { mutableStateOf<MultiFactorResolver?>(null) }
     var mfaCode by remember { mutableStateOf("") }
     var showEmailLogin by remember { mutableStateOf(false) }
+    var showEmailRegister by remember { mutableStateOf(false) }
     var loginEmail by remember { mutableStateOf("") }
     var loginPassword by remember { mutableStateOf("") }
+    var registerConfirmPassword by remember { mutableStateOf("") }
+    var notice by remember { mutableStateOf<String?>(null) }
 
     fun facebookSignIn() {
         if (!legalAccepted) {
@@ -247,6 +250,55 @@ fun AuthScreen(onSignedIn: () -> Unit) {
                     is IllegalStateException -> detail ?: "Configuração do Google incompleta no Firebase."
                     is ApiException, is FirebaseAuthUserCollisionException, is FirebaseNetworkException -> describeAuthError(e, "Google")
                     else -> "Falha no Google (" + e.javaClass.simpleName + "): " + (detail ?: "sem detalhes do erro")
+                }
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun createEmailAccount() {
+        val address = loginEmail.trim()
+        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(address).matches()) {
+            error = "Introduza um endereço de e-mail válido."
+            notice = null
+            return
+        }
+        if (loginPassword.length < 8) {
+            error = "A palavra-passe deve ter pelo menos 8 caracteres."
+            notice = null
+            return
+        }
+        if (loginPassword != registerConfirmPassword) {
+            error = "As palavras-passe não coincidem."
+            notice = null
+            return
+        }
+        if (!legalAccepted) {
+            error = "Leia e aceite os Termos de Utilização e a Política de Privacidade."
+            notice = null
+            return
+        }
+        scope.launch {
+            busy = true
+            error = null
+            notice = null
+            try {
+                auth.createUserWithEmailAndPassword(address, loginPassword).await()
+                val user = auth.currentUser ?: throw IllegalStateException("Conta criada sem sessão Firebase.")
+                user.sendEmailVerification().await()
+                auth.signOut()
+                loginPassword = ""
+                registerConfirmPassword = ""
+                showEmailLogin = false
+                notice = "Conta criada. Enviámos um link de confirmação para $address. Confirme o e-mail e depois entre com a sua palavra-passe."
+            } catch (e: Exception) {
+                error = when {
+                    e.message?.contains("already in use", ignoreCase = true) == true ->
+                        "Este e-mail já está associado a uma conta. Entre ou recupere a palavra-passe."
+                    e.message?.contains("badly formatted", ignoreCase = true) == true ->
+                        "O endereço de e-mail não é válido."
+                    else -> "Não foi possível criar a conta. Verifique a ligação e tente novamente."
                 }
             } finally {
                 busy = false
@@ -393,11 +445,19 @@ fun AuthScreen(onSignedIn: () -> Unit) {
             colors = ButtonDefaults.buttonColors(containerColor = PiColors.SurfaceHigh, contentColor = PiColors.White),
         ) { Text("Criar conta com número", fontSize = 16.sp) }
 
-        TextButton(onClick = { showEmailLogin = !showEmailLogin; error = null }) {
-            Text(if (showEmailLogin) "Ocultar início de sessão por e-mail" else "Já tens uma conta? Entrar com e-mail", color = PiColors.White)
+        TextButton(onClick = { showEmailLogin = !showEmailLogin; error = null; notice = null }) {
+            Text(if (showEmailLogin) "Ocultar opções de e-mail" else "Entrar ou criar conta com e-mail", color = PiColors.White)
         }
         if (showEmailLogin) {
             Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TextButton(onClick = { showEmailRegister = false; error = null; notice = null }) {
+                    Text("Entrar", color = if (!showEmailRegister) PiColors.White else PiColors.Gray)
+                }
+                TextButton(onClick = { showEmailRegister = true; error = null; notice = null }) {
+                    Text("Criar conta", color = if (showEmailRegister) PiColors.White else PiColors.Gray)
+                }
+            }
             OutlinedTextField(
                 shape = RoundedCornerShape(22.dp),
                 value = loginEmail,
@@ -414,19 +474,32 @@ fun AuthScreen(onSignedIn: () -> Unit) {
                 value = loginPassword,
                 onValueChange = { loginPassword = it },
                 singleLine = true,
-                placeholder = { Text("Palavra-passe", color = PiColors.Gray) },
+                placeholder = { Text(if (showEmailRegister) "Criar palavra-passe (mín. 8 caracteres)" else "Palavra-passe", color = PiColors.Gray) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth(),
                 colors = fieldColors,
             )
+            if (showEmailRegister) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    shape = RoundedCornerShape(22.dp),
+                    value = registerConfirmPassword,
+                    onValueChange = { registerConfirmPassword = it },
+                    singleLine = true,
+                    placeholder = { Text("Confirmar palavra-passe", color = PiColors.Gray) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = fieldColors,
+                )
+            }
             Spacer(Modifier.height(10.dp))
             Button(
-                onClick = ::signInWithEmail,
-                enabled = !busy && loginEmail.isNotBlank() && loginPassword.isNotBlank(),
+                onClick = if (showEmailRegister) ::createEmailAccount else ::signInWithEmail,
+                enabled = !busy && loginEmail.isNotBlank() && loginPassword.isNotBlank() && (!showEmailRegister || registerConfirmPassword.isNotBlank()),
                 modifier = Modifier.fillMaxWidth().height(50.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PiColors.SurfaceHigh, contentColor = PiColors.White),
-            ) { Text("Entrar com e-mail", fontSize = 16.sp) }
-            TextButton(
+            ) { Text(if (showEmailRegister) "Criar conta com e-mail" else "Entrar com e-mail", fontSize = 16.sp) }
+            if (!showEmailRegister) TextButton(
                 onClick = {
                     val address = loginEmail.trim()
                     if (!android.util.Patterns.EMAIL_ADDRESS.matcher(address).matches()) {
@@ -474,6 +547,10 @@ fun AuthScreen(onSignedIn: () -> Unit) {
             ) { Text("Confirmar código") }
         }
 
+        notice?.let {
+            Spacer(Modifier.height(16.dp))
+            Text(it, color = PiColors.White, fontSize = 13.sp)
+        }
         error?.let {
             Spacer(Modifier.height(16.dp))
             Text(it, color = PiColors.Danger, fontSize = 14.sp)
