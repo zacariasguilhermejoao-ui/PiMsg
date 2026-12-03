@@ -311,6 +311,10 @@ fun AuthScreen(onSignedIn: () -> Unit) {
 
     fun signInWithEmail() {
         val address = loginEmail.trim()
+        if (!legalAccepted) {
+            error = "Leia e aceite os Termos de Utilização e a Política de Privacidade."
+            return
+        }
         if (!android.util.Patterns.EMAIL_ADDRESS.matcher(address).matches() || loginPassword.isBlank()) {
             error = "Introduza o e-mail e a palavra-passe."
             return
