@@ -396,6 +396,19 @@ fun AuthScreen(onSignedIn: () -> Unit) {
             )
         }
 
+        val fieldColors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = PiColors.White,
+            unfocusedBorderColor = PiColors.GrayDark,
+            focusedTextColor = PiColors.White,
+            unfocusedTextColor = PiColors.White,
+            cursorColor = PiColors.White,
+            focusedPlaceholderColor = PiColors.Gray,
+            unfocusedPlaceholderColor = PiColors.Gray,
+            focusedContainerColor = PiColors.Surface,
+            unfocusedContainerColor = PiColors.Surface,
+        )
+
+        if (!showEmailLogin) {
         Button(
             onClick = ::googleSignIn,
             enabled = !busy && mfaResolver == null && legalAccepted,
@@ -425,17 +438,6 @@ fun AuthScreen(onSignedIn: () -> Unit) {
         Text("ou use o seu número", color = PiColors.Gray, fontSize = 14.sp)
         Spacer(Modifier.height(14.dp))
 
-        val fieldColors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = PiColors.White,
-            unfocusedBorderColor = PiColors.GrayDark,
-            focusedTextColor = PiColors.White,
-            unfocusedTextColor = PiColors.White,
-            cursorColor = PiColors.White,
-            focusedPlaceholderColor = PiColors.Gray,
-            unfocusedPlaceholderColor = PiColors.Gray,
-            focusedContainerColor = PiColors.Surface,
-            unfocusedContainerColor = PiColors.Surface,
-        )
         OutlinedTextField(
             shape = RoundedCornerShape(22.dp),
             value = phone, onValueChange = { value -> phone = value.filter(Char::isDigit).take(14) }, singleLine = true, enabled = mfaResolver == null,
@@ -451,9 +453,15 @@ fun AuthScreen(onSignedIn: () -> Unit) {
             modifier = Modifier.fillMaxWidth().height(52.dp),
             colors = ButtonDefaults.buttonColors(containerColor = PiColors.SurfaceHigh, contentColor = PiColors.White),
         ) { Text("Criar conta com número", fontSize = 16.sp) }
+        }
 
-        TextButton(onClick = { showEmailLogin = !showEmailLogin; error = null; notice = null }) {
-            Text(if (showEmailLogin) "Ocultar opções de e-mail" else "Entrar ou criar conta com e-mail", color = PiColors.White)
+        TextButton(onClick = {
+            showEmailLogin = !showEmailLogin
+            error = null
+            notice = null
+            if (!showEmailLogin) showEmailRegister = false
+        }) {
+            Text(if (showEmailLogin) "Voltar às opções de entrada" else "Entrar ou criar conta com e-mail", color = PiColors.White)
         }
         if (showEmailLogin) {
             Spacer(Modifier.height(8.dp))
