@@ -374,9 +374,9 @@ fun AuthScreen(onSignedIn: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Image(painterResource(R.drawable.pimsg_logo), "PiMsg", Modifier.height(44.dp))
-        Spacer(Modifier.height(10.dp))
-        Spacer(Modifier.height(40.dp))
+        Spacer(Modifier.height(32.dp))
+        Image(painterResource(R.drawable.pimsg_doce), "PiMsg", Modifier.height(96.dp))
+        Spacer(Modifier.height(20.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
