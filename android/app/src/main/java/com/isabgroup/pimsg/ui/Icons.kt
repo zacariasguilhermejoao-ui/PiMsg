@@ -38,7 +38,8 @@ object PiIcons {
     }
 
     val Back = icon("Back") {
-        moveTo(15f, 5f); lineTo(8f, 12f); lineTo(15f, 19f)
+        moveTo(20f, 12f); lineTo(5f, 12f)
+        moveTo(11f, 6f); lineTo(5f, 12f); lineTo(11f, 18f)
     }
 
     val Plus = icon("Plus") {

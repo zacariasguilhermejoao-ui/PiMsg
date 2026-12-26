@@ -72,14 +72,14 @@ fun openUrl(context: Context, url: String) {
 
 @Composable
 fun piFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = PiColors.White,
-    unfocusedBorderColor = PiColors.GrayDark,
+    focusedBorderColor = Color(0xFF0A6CF0),
+    unfocusedBorderColor = Color.Transparent,
     disabledBorderColor = PiColors.GrayDark.copy(alpha = 0.55f),
     focusedTextColor = PiColors.White,
     unfocusedTextColor = PiColors.White,
     disabledTextColor = PiColors.TextSecondary,
     cursorColor = PiColors.White,
-    focusedLabelColor = PiColors.White,
+    focusedLabelColor = Color(0xFF5AA2FF),
     unfocusedLabelColor = PiColors.Gray,
     focusedPlaceholderColor = PiColors.Gray,
     unfocusedPlaceholderColor = PiColors.Gray,
@@ -112,8 +112,8 @@ fun PiButton(
         enabled = enabled,
         modifier = modifier.padding(bottom = 8.dp).fillMaxWidth().height(50.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (blue) Color(0xFF1877F2) else if (primary) PiColors.White else PiColors.SurfaceHigh,
-            contentColor = if (blue || !primary) PiColors.White else Color.Black,
+            containerColor = if (blue) Color(0xFF1877F2) else if (primary) Color(0xFF0A6CF0) else PiColors.SurfaceHigh,
+            contentColor = PiColors.White,
             disabledContainerColor = PiColors.GrayDark, disabledContentColor = PiColors.Gray,
         ),
     ) { Text(text, fontSize = 16.sp) }
@@ -124,7 +124,7 @@ fun ScreenFrame(title: String, onBack: () -> Unit, content: @Composable ColumnSc
     val view = LocalView.current
     Column(Modifier.fillMaxSize().background(PiColors.Background).systemBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { view.playClick(); onBack() }) { Icon(PiIcons.Back, "Voltar", tint = PiColors.White) }
+            PiBackButton(onBack)
             Text(title, color = PiColors.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         }
         Column(
