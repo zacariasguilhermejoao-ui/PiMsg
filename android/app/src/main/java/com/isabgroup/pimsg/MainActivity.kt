@@ -23,6 +23,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -313,6 +314,8 @@ private fun AppRoot(activity: MainActivity) {
     var signedIn by remember { mutableStateOf(FirebaseAuth.getInstance().currentUser != null) }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
     var backStack by remember { mutableStateOf<List<Screen>>(emptyList()) }
+    val remoteConfig by AppConfigSync.config.collectAsState()
+    var announcementDismissed by remember { mutableStateOf(false) }
 
     fun navigateTo(destination: Screen) {
         if (destination != screen) {
@@ -481,6 +484,21 @@ private fun AppRoot(activity: MainActivity) {
             }
         }
     }
+    }
+    val announcement = remoteConfig?.optJSONObject("presentation")?.optJSONObject("announcement")
+    val announcementTitle = announcement?.optString("title")?.takeIf { !it.isNullOrBlank() }
+    val announcementMessage = announcement?.optString("message")?.takeIf { !it.isNullOrBlank() }
+    if (!announcementDismissed && announcementTitle != null && announcementMessage != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { announcementDismissed = true },
+            title = { androidx.compose.material3.Text(announcementTitle) },
+            text = { androidx.compose.material3.Text(announcementMessage) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { announcementDismissed = true }) {
+                    androidx.compose.material3.Text("Entendi")
+                }
+            },
+        )
     }
 }
 
