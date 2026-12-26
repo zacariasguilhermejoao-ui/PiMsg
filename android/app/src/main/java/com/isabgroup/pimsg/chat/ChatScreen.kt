@@ -1,5 +1,12 @@
 package com.isabgroup.pimsg.chat
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Done
+import androidx.compose.foundation.lazy.itemsIndexed
 import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
@@ -377,10 +384,10 @@ fun ChatScreen(
 
     Column(Modifier.fillMaxSize().background(PiColors.Background).systemBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { view.playClick(); onBack() }) { Icon(PiIcons.Back, "Voltar", tint = PiColors.White) }
+            PiBackButton(onBack)
             if (!isGroup && !ref.otherId.isNullOrBlank()) {
                 Box(
-                    Modifier.size(36.dp).clip(CircleShape).background(PiColors.SurfaceHigh)
+                    Modifier.size(40.dp).clip(CircleShape).background(PiColors.SurfaceHigh)
                         .clickable { view.playClick(); peerProfileOpen = true },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -393,15 +400,29 @@ fun ChatScreen(
                 }
                 Spacer(Modifier.size(9.dp))
             }
-            Text(title, color = PiColors.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            if (peerProfile?.optBoolean("verified_badge") == true) {
-                Box(Modifier.padding(start = 5.dp).size(17.dp).clip(CircleShape).background(Color(0xFF2589F5)), contentAlignment = Alignment.Center) {
-                    Text("✓", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            if (isGroup) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF0A6CF0)), contentAlignment = Alignment.Center) {
+                    Text(title.take(1).uppercase(), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
+                Spacer(Modifier.size(9.dp))
             }
-            Spacer(Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, color = PiColors.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                    if (peerProfile?.optBoolean("verified_badge") == true) {
+                        Box(Modifier.padding(start = 5.dp).size(16.dp).clip(CircleShape).background(Color(0xFF0A6CF0)), contentAlignment = Alignment.Center) {
+                            Text("✓", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                Text(
+                    if (state.typingName != null) "a escrever…" else if (isGroup) "Grupo" else "Toque na foto para ver o perfil",
+                    color = if (state.typingName != null) Color(0xFF5AA2FF) else PiColors.TextSecondary, fontSize = 11.sp, maxLines = 1,
+                )
+            }
             IconButton(onClick = { view.playClick(); optionsOpen = true }) { Icon(PiIcons.More, "Mais opções", tint = PiColors.White) }
         }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(PiColors.Surface))
 
         DisableSelection {
             LazyColumn(
@@ -410,7 +431,9 @@ fun ChatScreen(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                items(state.messages, key = { it.id }) { m ->
+                itemsIndexed(state.messages, key = { _, item -> item.id }) { index, m ->
+                    val older = state.messages.getOrNull(index + 1)
+                    if (older == null || dayOf(older.createdAt) != dayOf(m.createdAt)) DateChip(m.createdAt)
                     Bubble(
                         m,
                         mine = m.pending || m.senderId == state.myId,
@@ -464,10 +487,6 @@ fun ChatScreen(
             Text(it, color = PiColors.Danger, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().clickable { vm.clearError() }.padding(horizontal = 20.dp, vertical = 6.dp))
         }
 
-        state.typingName?.let { name ->
-            Text("$name está a escrever…", color = PiColors.TextSecondary, fontSize = 12.sp,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 3.dp))
-        }
         if (recording) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
@@ -504,13 +523,14 @@ fun ChatScreen(
             }
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
-                IconButton(onClick = { view.playClick(); attachOpen = true }, enabled = !state.busy) {
-                    Icon(PiIcons.Plus, "Anexar", tint = PiColors.White)
-                }
-                Box(
-                    Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(PiColors.Surface)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                Row(
+                    Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).background(PiColors.Surface),
+                    verticalAlignment = Alignment.Bottom,
                 ) {
+                IconButton(onClick = { view.playClick(); attachOpen = true }, enabled = !state.busy) {
+                    Icon(PiIcons.Plus, "Anexar", tint = Color(0xFF5AA2FF))
+                }
+                Box(Modifier.weight(1f).padding(end = 12.dp, top = 13.dp, bottom = 13.dp)) {
                     BasicTextField(
                         value = text,
                         onValueChange = { text = it },
@@ -524,15 +544,6 @@ fun ChatScreen(
                         },
                     )
                 }
-                IconButton(
-                    onClick = {
-                        view.playClick()
-                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startVoiceRecording()
-                        else requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
-                    },
-                    enabled = !state.busy,
-                ) {
-                    Icon(Icons.Filled.Mic, "Gravar mensagem de voz", tint = PiColors.White)
                 }
                 if (isGroup) {
                     IconButton(onClick = {
@@ -546,15 +557,21 @@ fun ChatScreen(
                 }
                 Spacer(Modifier.size(8.dp))
                 Box(
-                    Modifier.size(46.dp).clip(CircleShape).background(PiColors.White)
-                        .clickable(enabled = text.isNotBlank() && !state.busy) {
+                    Modifier.size(48.dp).clip(CircleShape).background(Color(0xFF0A6CF0))
+                        .clickable(enabled = !state.busy) {
                             view.playClick()
-                            vm.sendText(text)
-                            text = ""
-                            onShareConsumed()
+                            if (text.isNotBlank()) {
+                                vm.sendText(text)
+                                text = ""
+                                onShareConsumed()
+                            } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startVoiceRecording()
+                            else requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
                         },
                     contentAlignment = Alignment.Center,
-                ) { Icon(PiIcons.Send, "Enviar", tint = Color.Black) }
+                ) {
+                    if (text.isNotBlank()) Icon(PiIcons.Send, "Enviar", tint = Color.White)
+                    else Icon(Icons.Filled.Mic, "Gravar mensagem de voz", tint = Color.White)
+                }
             }
         }
     }
@@ -689,51 +706,100 @@ fun ChatScreen(
         }
     }
     if (optionsOpen) {
-        AlertDialog(
-            onDismissRequest = { optionsOpen = false },
-            containerColor = PiColors.Surface,
-            title = { Text(title, color = PiColors.White) },
-            text = {
-                Column {
-                    OptionRow("Mensagens temporárias") {
-                        optionsOpen = false
-                        disappearingOpen = true
-                    }
-                    if (isGroup) {
-                        OptionRow("Mensagens agendadas") {
-                            optionsOpen = false
-                            scheduledError = null
-                            scheduledListOpen = true
-                        }
-                        OptionRow("Convidar para o grupo") {
-                            optionsOpen = false
-                            val link = "https://pimsg.tchilopop.com/g/${ref.inviteCode}"
-                            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                                .putExtra(Intent.EXTRA_TEXT, "Entre no grupo ${ref.title} no PiMsg. Código de convite: ${ref.inviteCode}\n$link")
-                            context.startActivity(Intent.createChooser(send, "Convidar"))
-                        }
-                        OptionRow("Denunciar grupo") { optionsOpen = false; reportOpen = true }
-                        OptionRow("Sair do grupo") {
-                            optionsOpen = false
-                            scope.launch {
-                                try { Api.post("/v1/chats/$convId/leave", JSONObject()); onBack() }
-                                catch (e: Exception) { info = "Não foi possível sair do grupo." }
-                            }
-                        }
-                    } else if (ref.otherId != null) {
-                        OptionRow("Bloquear") {
-                            optionsOpen = false
-                            scope.launch {
-                                try { Api.put("/v1/blocks/${ref.otherId}", JSONObject()); onBack() }
-                                catch (e: Exception) { info = "Não foi possível bloquear." }
-                            }
-                        }
-                        OptionRow("Denunciar") { optionsOpen = false; reportOpen = true }
+        var section by remember { mutableStateOf("") }
+        var confirm by remember { mutableStateOf("") }
+        val close = { optionsOpen = false }
+        androidx.activity.compose.BackHandler(onBack = close)
+
+        @Composable
+        fun Item(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, detail: String? = null, danger: Boolean = false, action: () -> Unit) {
+            val tint = if (danger) PiColors.Danger else Color(0xFF5AA2FF)
+            Row(
+                Modifier.fillMaxWidth().clickable { view.playClick(); action() }.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(label, color = if (danger) PiColors.Danger else PiColors.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    detail?.let { Text(it, color = PiColors.TextSecondary, fontSize = 12.sp) }
+                }
+            }
+        }
+        val card = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(18.dp)).background(PiColors.Surface)
+
+        Column(
+            Modifier.fillMaxSize().background(PiColors.Background)
+                .pointerInput(Unit) { detectTapGestures { } }
+                .systemBarsPadding().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                PiBackButton(close)
+                Text("Opções da conversa", color = PiColors.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Box(Modifier.size(88.dp).clip(CircleShape).background(PiColors.SurfaceHigh), contentAlignment = Alignment.Center) {
+                val photo = peerAvatar
+                if (photo != null && !isGroup) Image(photo.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                else Text(title.take(1).uppercase(), color = PiColors.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            }
+            Text(title, color = PiColors.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+
+            Column(card) {
+                if (!isGroup && !ref.otherId.isNullOrBlank()) Item(Icons.Filled.Person, "Ver perfil") { close(); peerProfileOpen = true }
+                val current = when (disappearingSeconds) { 86400 -> "24 horas"; 604800 -> "7 dias"; 7776000 -> "90 dias"; else -> "Desativadas" }
+                Item(Icons.Filled.AccessTime, "Mensagens temporárias", current) { section = if (section == "time") "" else "time" }
+                if (section == "time") {
+                    listOf(0 to "Desativadas", 86400 to "24 horas", 604800 to "7 dias", 7776000 to "90 dias").forEach { (seconds, label) ->
+                        Text(
+                            (if (disappearingSeconds == seconds) "●  " else "○  ") + label,
+                            color = PiColors.White, fontSize = 14.sp,
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                scope.launch {
+                                    try {
+                                        Api.put("/v1/chats/$convId/disappearing", JSONObject().put("seconds", seconds))
+                                        disappearingSeconds = seconds
+                                        section = ""
+                                    } catch (_: Exception) { info = "Não foi possível alterar esta definição."; close() }
+                                }
+                            }.padding(start = 68.dp, top = 10.dp, bottom = 10.dp),
+                        )
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { optionsOpen = false }) { Text("Fechar", color = PiColors.White) } },
-        )
+                if (isGroup) {
+                    Item(Icons.Filled.Schedule, "Mensagens agendadas") { close(); scheduledError = null; scheduledListOpen = true }
+                    Item(Icons.Filled.Link, "Convidar para o grupo") {
+                        val link = "https://pimsg.tchilopop.com/g/${ref.inviteCode}"
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, "Entre no grupo ${ref.title} no PiMsg. Código de convite: ${ref.inviteCode}\n$link")
+                        context.startActivity(Intent.createChooser(send, "Convidar"))
+                    }
+                }
+            }
+
+            Column(card.padding(bottom = 0.dp)) {
+                Item(Icons.Filled.ErrorOutline, if (isGroup) "Denunciar grupo" else "Denunciar", danger = true) { close(); reportOpen = true }
+                if (isGroup) {
+                    Item(Icons.Filled.DeleteOutline, "Sair do grupo", if (confirm == "leave") "Toque outra vez para confirmar" else null, danger = true) {
+                        if (confirm != "leave") confirm = "leave" else scope.launch {
+                            try { Api.post("/v1/chats/$convId/leave", JSONObject()); onBack() }
+                            catch (e: Exception) { info = "Não foi possível sair do grupo."; close() }
+                        }
+                    }
+                } else if (ref.otherId != null) {
+                    Item(Icons.Filled.Lock, "Bloquear", if (confirm == "block") "Toque outra vez para confirmar" else null, danger = true) {
+                        if (confirm != "block") confirm = "block" else scope.launch {
+                            try { Api.put("/v1/blocks/${ref.otherId}", JSONObject()); onBack() }
+                            catch (e: Exception) { info = "Não foi possível bloquear."; close() }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.size(12.dp))
+        }
     }
 
     if (disappearingOpen) {
@@ -934,6 +1000,21 @@ fun ChatScreen(
     }
 }
 
+private fun dayOf(value: Long): String = SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date(value))
+
+@Composable
+private fun DateChip(value: Long) {
+    val label = when (dayOf(value)) {
+        dayOf(System.currentTimeMillis()) -> "Hoje"
+        dayOf(System.currentTimeMillis() - 86_400_000L) -> "Ontem"
+        else -> SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(value))
+    }
+    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Text(label, color = PiColors.TextSecondary, fontSize = 11.sp,
+            modifier = Modifier.clip(CircleShape).background(PiColors.Surface).padding(horizontal = 12.dp, vertical = 4.dp))
+    }
+}
+
 private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
 
 @Composable
@@ -975,18 +1056,18 @@ private fun AttachmentPreview(context: Context, uri: android.net.Uri) {
 
 @Composable
 private fun Bubble(m: Message, mine: Boolean, vm: ChatViewModel, onForward: (Message) -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = if (mine) 18.dp else 4.dp, bottomEnd = if (mine) 4.dp else 18.dp)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var actionsOpen by remember(m.id) { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Column(
             Modifier.widthIn(max = 300.dp).clip(shape)
-                .background(if (mine) Color(0xFFD9FDD3) else Color(0xFF1877F2))
+                .background(if (mine) Color(0xFF0A6CF0) else Color(0xFF0E7A2A))
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
-            val fg = if (mine) Color(0xFF142016) else Color.White
-            val sub = if (mine) Color(0xFF536455) else Color(0xFFDCE9FF)
+            val fg = Color.White
+            val sub = if (mine) Color(0xFFDCEAFF) else Color(0xFFD6F2DC)
             when (m.kind) {
                 "text", "system" -> {
                     Text(m.body.orEmpty(), color = fg, fontSize = 16.sp)
@@ -997,13 +1078,19 @@ private fun Bubble(m: Message, mine: Boolean, vm: ChatViewModel, onForward: (Mes
                 }
                 "image" -> ImageBody(m, vm, fg)
                 "video" -> VideoBody(m, vm, fg)
-                "audio" -> VoiceMessageBody(m, vm)
+                "audio" -> Box(Modifier.clip(RoundedCornerShape(14.dp)).background(Color.White).padding(8.dp)) { VoiceMessageBody(m, vm) }
                 else -> FileBody(m, vm, fg, sub)
             }
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 Text(timeFormat.format(Date(m.createdAt)), color = sub, fontSize = 11.sp)
-                if (mine && m.kind != "system" && !m.pending) {
-                    Text(if (m.readByPeer) "✓✓" else "✓", color = if (m.readByPeer) Color(0xFF45A8F5) else sub, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                if (mine && m.kind != "system") {
+                    Spacer(Modifier.size(4.dp))
+                    Icon(
+                        if (m.pending) Icons.Filled.Schedule else if (m.readByPeer) Icons.Filled.DoneAll else Icons.Filled.Done,
+                        contentDescription = if (m.pending) "A enviar" else if (m.readByPeer) "Lida" else "Enviada",
+                        tint = if (m.readByPeer && !m.pending) Color(0xFF7FE7FF) else sub,
+                        modifier = Modifier.size(15.dp),
+                    )
                 }
                 Box {
                     IconButton(onClick = { actionsOpen = true }, modifier = Modifier.size(26.dp)) {
@@ -1127,17 +1214,17 @@ private fun VoiceMessageBody(m: Message, vm: ChatViewModel) {
     if (m.pending && !m.failed) {
         val millis = m.body?.toLongOrNull()?.toInt() ?: 0
         val seconds = (millis / 1000).coerceAtLeast(0)
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFE0F8D9)).padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF17251D)), contentAlignment = Alignment.Center) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFDDEBFF)).padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(34.dp).clip(CircleShape).background(Color(0xFF0A6CF0)), contentAlignment = Alignment.Center) {
                 androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(17.dp), strokeWidth = 2.dp, color = Color.White)
             }
             Row(Modifier.weight(1f).height(28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 val bars = listOf(8, 14, 21, 12, 25, 17, 10, 22, 15, 26, 12, 19, 9, 23, 16, 25, 11, 18)
-                bars.forEach { h -> Box(Modifier.weight(1f).height(h.dp).clip(CircleShape).background(Color(0xFF8DAA91))) }
+                bars.forEach { h -> Box(Modifier.weight(1f).height(h.dp).clip(CircleShape).background(Color(0xFF8FB4EC))) }
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(seconds.toString(), color = Color(0xFF34483A), fontSize = 11.sp)
-                Text("A enviar", color = Color(0xFF65796A), fontSize = 10.sp)
+                Text(seconds.toString(), color = Color(0xFF26344F), fontSize = 11.sp)
+                Text("A enviar", color = Color(0xFF55617A), fontSize = 10.sp)
             }
         }
         return
@@ -1162,8 +1249,8 @@ private fun VoiceMessageBody(m: Message, vm: ChatViewModel) {
     var position by remember(m.id) { mutableStateOf(0) }
     var speedIndex by remember(m.id) { mutableStateOf(0) }
     val speeds = listOf(1f, 1.5f, 2f)
-    val heard = Color(0xFF20352A)
-    val remaining = Color(0xFF9BAF9F)
+    val heard = Color(0xFF0A6CF0)
+    val remaining = Color(0xFF9AA8BD)
 
     DisposableEffect(player) {
         onDispose {
@@ -1186,7 +1273,7 @@ private fun VoiceMessageBody(m: Message, vm: ChatViewModel) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(
-                Modifier.size(42.dp).clip(CircleShape).background(Color(0xFF17251D))
+                Modifier.size(42.dp).clip(CircleShape).background(Color(0xFF0A6CF0))
                     .clickable(enabled = !loading && m.mediaId != null) {
                         val current = player
                         if (current != null) {
@@ -1280,7 +1367,7 @@ private fun VoiceMessageBody(m: Message, vm: ChatViewModel) {
             Text(formatTime(if (duration > 0) duration else position), color = Color(0xFF536455), fontSize = 11.sp)
             Text(
                 listOf("1x", "1,5x", "2x")[speedIndex],
-                color = Color(0xFF20352A),
+                color = Color(0xFF0A6CF0),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.clip(RoundedCornerShape(8.dp))

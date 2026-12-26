@@ -209,6 +209,8 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
                         break
                     } else {
                         // Mantém na fila para tentar novamente na próxima sincronização.
+                        // Se foi o servidor a recusar, avisa a pessoa em vez de falhar em silêncio.
+                        if (e is ApiException) _state.update { it.copy(error = errorText(e, upload = false)) }
                         break
                     }
                 }
