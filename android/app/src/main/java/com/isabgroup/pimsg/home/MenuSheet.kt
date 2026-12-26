@@ -1,8 +1,15 @@
 package com.isabgroup.pimsg.home
 
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.border
+import com.isabgroup.pimsg.ui.PiBackButton
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,13 +37,10 @@ import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.AccessibilityNew
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import com.isabgroup.pimsg.ui.PiText as Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -90,11 +94,10 @@ fun MenuSheet(
     onDismiss: () -> Unit,
     onItem: (String) -> Unit,
 ) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
     fun close(after: () -> Unit = {}) {
-        scope.launch { state.hide() }.invokeOnCompletion { onDismiss(); after() }
+        onDismiss(); after()
     }
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
     @Composable
     fun Heading(value: String) {
         Text(value, color = PiColors.Gray, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
@@ -105,22 +108,24 @@ fun MenuSheet(
     fun Entry(entry: MenuEntry) {
         Row(
             Modifier.fillMaxWidth().clickable { view.playClick(); close { onItem(entry.key) } }
-                .padding(horizontal = 24.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF0A6CF0).copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
             when (entry.key) {
                 "bot" -> PiBotAvatar(size = 25.dp)
-                "plans" -> Icon(Icons.Filled.CardGiftcard, contentDescription = "Planos PiMsg", tint = PiColors.White, modifier = Modifier.size(24.dp))
-                "payments" -> Icon(Icons.Filled.CreditCard, contentDescription = "Pedidos e Pagamentos", tint = PiColors.White, modifier = Modifier.size(24.dp))
-                "business" -> Icon(Icons.Filled.Storefront, contentDescription = "PiMsg Business", tint = PiColors.White, modifier = Modifier.size(24.dp))
-                "settings" -> Icon(PiIcons.More, contentDescription = null, tint = PiColors.White, modifier = Modifier.size(24.dp))
-                "links" -> Icon(Icons.Filled.Link, contentDescription = "Meus links", tint = PiColors.White, modifier = Modifier.size(24.dp))
-                "newgroup" -> Icon(Icons.Filled.GroupAdd, contentDescription = null, tint = PiColors.White, modifier = Modifier.size(24.dp))
-                "qr" -> Icon(Icons.Filled.QrCode2, contentDescription = "Código QR", tint = PiColors.White, modifier = Modifier.size(24.dp))
-                "tools" -> Icon(Icons.Filled.Build, contentDescription = "Ferramentas", tint = PiColors.White, modifier = Modifier.size(24.dp))
-                "accessibility" -> Icon(Icons.Filled.AccessibilityNew, contentDescription = "Acessibilidade", tint = PiColors.White, modifier = Modifier.size(24.dp))
+                "plans" -> Icon(Icons.Filled.CardGiftcard, contentDescription = "Planos PiMsg", tint = Color(0xFF5AA2FF), modifier = Modifier.size(22.dp))
+                "payments" -> Icon(Icons.Filled.CreditCard, contentDescription = "Pedidos e Pagamentos", tint = Color(0xFF5AA2FF), modifier = Modifier.size(22.dp))
+                "business" -> Icon(Icons.Filled.Storefront, contentDescription = "PiMsg Business", tint = Color(0xFF5AA2FF), modifier = Modifier.size(22.dp))
+                "settings" -> Icon(Icons.Filled.Settings, contentDescription = null, tint = Color(0xFF5AA2FF), modifier = Modifier.size(22.dp))
+                "links" -> Icon(Icons.Filled.Link, contentDescription = "Meus links", tint = Color(0xFF5AA2FF), modifier = Modifier.size(22.dp))
+                "newgroup" -> Icon(Icons.Filled.GroupAdd, contentDescription = null, tint = Color(0xFF5AA2FF), modifier = Modifier.size(22.dp))
+                "qr" -> Icon(Icons.Filled.QrCode2, contentDescription = "Código QR", tint = Color(0xFF5AA2FF), modifier = Modifier.size(22.dp))
+                "tools" -> Icon(Icons.Filled.Build, contentDescription = "Ferramentas", tint = Color(0xFF5AA2FF), modifier = Modifier.size(22.dp))
+                "accessibility" -> Icon(Icons.Filled.AccessibilityNew, contentDescription = "Acessibilidade", tint = Color(0xFF5AA2FF), modifier = Modifier.size(22.dp))
                 else -> Spacer(Modifier.size(24.dp))
+            }
             }
             Column(
                 modifier = Modifier.weight(1f),
@@ -137,15 +142,25 @@ fun MenuSheet(
                     )
                 }
             }
+            Text("›", color = PiColors.Gray, fontSize = 22.sp)
         }
     }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = state,
-        containerColor = PiColors.Surface,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = PiColors.GrayDark) },
+    @Composable
+    fun Group(entries: List<MenuEntry>) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(18.dp)).background(PiColors.Surface)) {
+            entries.forEach { Entry(it) }
+        }
+    }
+    Column(
+        Modifier.fillMaxSize().background(PiColors.Background)
+            .pointerInput(Unit) { detectTapGestures { } }
+            .systemBarsPadding()
     ) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())) {
+        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            PiBackButton(onDismiss)
+            Text("Menu", color = PiColors.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
             val language = java.util.Locale.getDefault().language
             val planLabel = when {
                 profilePlan.startsWith("business") -> "Business"
@@ -183,30 +198,36 @@ fun MenuSheet(
                 IconButton(onClick = { view.playClick(); onPickCover() }, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape)) {
                     Icon(Icons.Filled.PhotoCamera, contentDescription = "Alterar capa", tint = PiColors.White)
                 }
-                Column(Modifier.align(Alignment.Center).clickable { view.playClick(); close { onItem("profile") } }.padding(top = 10.dp, bottom = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Box(Modifier.size(78.dp).clip(CircleShape).background(PiColors.SurfaceHigh), contentAlignment = Alignment.Center) {
+                Row(
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                        .clickable { view.playClick(); close { onItem("profile") } }.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(Modifier.size(72.dp).border(3.dp, Color(0xFF0A6CF0), CircleShape).padding(5.dp).clip(CircleShape).background(PiColors.SurfaceHigh), contentAlignment = Alignment.Center) {
                         if (profileAvatar != null) {
                             Image(profileAvatar.asImageBitmap(), contentDescription = "A minha fotografia de perfil",
-                                modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+                                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         } else {
-                            Icon(Icons.Filled.Person, contentDescription = "Perfil", tint = PiColors.Gray, modifier = Modifier.size(42.dp))
+                            Icon(Icons.Filled.Person, contentDescription = "Perfil", tint = PiColors.Gray, modifier = Modifier.size(36.dp))
                         }
                     }
-                    Text(profileName.ifBlank { "O meu perfil" }, color = PiColors.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Ver e editar perfil", color = PiColors.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Column(Modifier.weight(1f)) {
+                        Text(profileName.ifBlank { "O meu perfil" }, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        Text("Ver e editar perfil", color = Color(0xFF9CC5FF), fontSize = 13.sp)
+                    }
+                    Text("›", color = Color.White, fontSize = 26.sp)
                 }
             }
-            if (hasMyStory) Entry(MenuEntry("mystory", "Ver o meu story"))
+            if (hasMyStory) Group(listOf(MenuEntry("mystory", "Ver o meu story")))
             Heading("A MINHA CONTA")
-            account.forEach { Entry(it) }
+            Group(account)
             Heading("NEGÓCIOS")
-            business.forEach { Entry(it) }
+            Group(business)
             Heading("CRIAR")
-            create.forEach { Entry(it) }
+            Group(create)
             Heading("APLICAÇÃO")
-            app.forEach { Entry(it) }
+            Group(app)
             Spacer(Modifier.size(12.dp))
         }
     }

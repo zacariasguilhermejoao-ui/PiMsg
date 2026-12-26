@@ -1,5 +1,6 @@
 package com.isabgroup.pimsg.home
 
+import com.isabgroup.pimsg.ui.PiBackButton
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.Animatable
@@ -112,7 +113,7 @@ fun StoryViewer(stories: List<StoryItem>, onClose: () -> Unit) {
             }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(story.userName, color = PiColors.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                IconButton(onClick = onClose) { Icon(PiIcons.Close, "Voltar", tint = PiColors.White) }
+                PiBackButton(onClose)
             }
         }
 

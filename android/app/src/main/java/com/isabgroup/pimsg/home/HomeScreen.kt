@@ -1,5 +1,6 @@
 package com.isabgroup.pimsg.home
 
+import com.isabgroup.pimsg.ui.PiBackButton
 import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Intent
@@ -54,6 +55,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -203,6 +208,7 @@ private fun EmptyTabState(tab: Tab, onOpenBots: () -> Unit) {
             painter = painterResource(image),
             contentDescription = null,
             modifier = Modifier.size(190.dp),
+            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color(0xFF0A6CF0)),
             contentScale = ContentScale.Fit,
         )
         Text(
@@ -542,7 +548,46 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = { view.playClick(); menuOpen = true }) {
-                Icon(PiIcons.Menu, contentDescription = "Menu", tint = PiColors.White)
+                Box(
+                    Modifier.size(44.dp).border(
+                        3.dp,
+                        androidx.compose.ui.graphics.Brush.sweepGradient(
+                            0.0f to Color(0xFFE5141F),
+                            0.2f to Color(0xFFE5141F),
+                            0.2f to Color(0xFFFF7A00),
+                            0.4f to Color(0xFFFF7A00),
+                            0.4f to Color(0xFFFFD600),
+                            0.6f to Color(0xFFFFD600),
+                            0.6f to Color(0xFF12A815),
+                            0.8f to Color(0xFF12A815),
+                            0.8f to Color(0xFF0A6CF0),
+                            1.0f to Color(0xFF0A6CF0),
+                        ),
+                        CircleShape,
+                    ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val photo = ownProfileAvatar
+                    if (photo != null) {
+                        Image(
+                            bitmap = photo.asImageBitmap(),
+                            contentDescription = "Menu",
+                            modifier = Modifier.size(36.dp).clip(CircleShape),
+                            contentScale = ContentScale.Crop,
+                        )
+                    } else {
+                        Box(
+                            Modifier.size(36.dp).clip(CircleShape).background(PiColors.Surface),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                androidx.compose.material.icons.Icons.Filled.Person,
+                                contentDescription = "Menu",
+                                tint = PiColors.TextSecondary,
+                            )
+                        }
+                    }
+                }
             }
             if (!searching) {
                 Spacer(Modifier.weight(1f))
@@ -702,7 +747,7 @@ fun HomeScreen(
 
         Box(
             Modifier.fillMaxWidth().padding(top = 2.dp, end = 16.dp),
-            contentAlignment = Alignment.CenterEnd,
+            contentAlignment = Alignment.BottomEnd,
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -715,7 +760,7 @@ fun HomeScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
-                        Modifier.size(46.dp).border(2.dp, Color(0xFFB7E4C7), CircleShape).padding(3.dp)
+                        Modifier.size(46.dp).border(2.dp, Color(0xFF0A6CF0), CircleShape).padding(3.dp)
                             .clip(CircleShape).background(PiColors.Surface),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -738,21 +783,17 @@ fun HomeScreen(
                     }
                     Box(
                         Modifier.align(Alignment.BottomEnd).size(18.dp).clip(CircleShape)
-                            .background(Color(0xFFB7E4C7)).border(1.5.dp, PiColors.Background, CircleShape),
+                            .background(Color.White).border(1.5.dp, PiColors.Background, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             androidx.compose.material.icons.Icons.Filled.Add,
                             contentDescription = null,
-                            tint = Color(0xFF17251D),
+                            tint = Color(0xFF0A6CF0),
                             modifier = Modifier.size(14.dp),
                         )
                     }
                 }
-                Box(Modifier.size(58.dp).clickable { onNavigate("bot") }, contentAlignment = Alignment.Center) {
-                    RoboMascoteAnimado(estaEscrevendo = false, tamanho = 54.dp, idleTrigger = robotIdleTrigger)
-                }
-                PresenteAnimado(tamanho = 50.dp, aoTocar = { opened -> if (opened) onNavigate("plans") }, idleTrigger = giftIdleTrigger)
             }
         }
 
@@ -833,52 +874,83 @@ fun HomeScreen(
 
     profileTarget?.let { target ->
         val profile = publicProfile
-        AlertDialog(
-            onDismissRequest = { profileTarget = null },
-            containerColor = PiColors.Surface,
-            title = {
+        fun field(key: String) = profile?.optString(key)?.takeIf { it.isNotBlank() && it != "null" }
+        val azul = Color(0xFF0A6CF0)
+        val cartao = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(PiColors.Surface).padding(16.dp)
+        androidx.activity.compose.BackHandler { profileTarget = null }
+        Column(
+            Modifier.fillMaxSize().background(PiColors.Background)
+                .pointerInput(Unit) { detectTapGestures { } }
+                .systemBarsPadding().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.fillMaxWidth().height(208.dp)) {
+                Box(Modifier.fillMaxWidth().height(156.dp).background(PiColors.SurfaceHigh)) {
+                    publicCover?.let { Image(it.asImageBitmap(), contentDescription = "Fotografia de capa", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                }
+                PiBackButton({ profileTarget = null }, Modifier.align(Alignment.TopStart).padding(8.dp))
+                Box(
+                    Modifier.align(Alignment.BottomCenter).size(108.dp).clip(CircleShape)
+                        .background(PiColors.Background).border(3.dp, azul, CircleShape).padding(7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val photo = publicAvatar
+                    if (photo != null) Image(photo.asImageBitmap(), contentDescription = "Fotografia do perfil", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+                    else Icon(androidx.compose.material.icons.Icons.Filled.Person, contentDescription = "Avatar", tint = PiColors.Gray, modifier = Modifier.size(52.dp))
+                }
+            }
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(profile?.optString("name")?.takeIf { !it.isNullOrBlank() } ?: target.name, color = PiColors.White)
+                    Text(field("name") ?: target.name, color = PiColors.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     if (profile?.optBoolean("verified_badge") == true) VerifiedBadge()
                 }
-            },
-            text = {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (publicCover != null) Image(bitmap = publicCover!!.asImageBitmap(), contentDescription = "Fotografia de capa", modifier = Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop)
-                    if (publicAvatar != null) Image(bitmap = publicAvatar!!.asImageBitmap(), contentDescription = "Fotografia do perfil", modifier = Modifier.size(88.dp).clip(CircleShape), contentScale = ContentScale.Crop)
-                    else Box(Modifier.size(88.dp).clip(CircleShape).background(PiColors.SurfaceHigh), contentAlignment = Alignment.Center) {
-                        Icon(androidx.compose.material.icons.Icons.Filled.Person, contentDescription = "Avatar", tint = PiColors.Gray, modifier = Modifier.size(46.dp))
+                if (profile?.optBoolean("professional_profile") == true) {
+                    Text("Perfil profissional", color = Color(0xFF8AB4F8), fontSize = 12.sp,
+                        modifier = Modifier.clip(CircleShape).background(azul.copy(alpha = 0.18f)).padding(horizontal = 12.dp, vertical = 5.dp))
+                }
+                field("bio")?.let { Text(it, color = PiColors.TextSecondary, fontSize = 14.sp, textAlign = TextAlign.Center) }
+                TextButton(
+                    enabled = !profileLoading && profile != null,
+                    onClick = {
+                        vm.openDirect(target) { id -> profileTarget = null; searching = false; query = ""; onOpenChat(ChatRef(id, target.name, target.id, null)) }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(azul),
+                ) { Text("Adicionar contacto", color = Color.White, fontWeight = FontWeight.SemiBold) }
+                if (profileLoading) Text("A carregar perfil...", color = PiColors.TextSecondary)
+                else if (profile == null) Text("Não foi possível carregar as informações deste perfil. Verifique a ligação à internet e tente novamente.", color = PiColors.TextSecondary, textAlign = TextAlign.Center)
+                else {
+                    field("phone")?.let { phone ->
+                        Column(cartao, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Contacto", color = PiColors.TextSecondary, fontSize = 12.sp)
+                            Text(phone, color = PiColors.White, fontSize = 16.sp)
+                        }
                     }
-                    if (profileLoading) Text("A carregar perfil...", color = PiColors.TextSecondary)
-                    else if (profile == null) Text("Não foi possível carregar as informações deste perfil. Verifique a ligação à internet e tente novamente.", color = PiColors.TextSecondary)
-                    else {
-                        val bio = profile.optString("bio")
-                        if (bio.isNotBlank() && bio != "null") Text(bio, color = PiColors.TextSecondary)
-                        if (profile.optBoolean("professional_profile")) Text("Perfil profissional", color = Color(0xFF8AB4F8), fontSize = 12.sp)
-                        val links = profile.optJSONArray("social_links") ?: JSONArray()
-                        (0 until links.length()).forEach { index ->
-                            val item = links.optJSONObject(index) ?: return@forEach
-                            val label = item.optString("label")
-                            val link = item.optString("url")
-                            if (link.startsWith("https://")) Row(Modifier.fillMaxWidth().clickable { openUrl(context, link) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                publicSocialIcons[link]?.let { Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.size(22.dp).clip(CircleShape)) }
-                                Text(label, color = PiColors.White)
+                    val links = profile.optJSONArray("social_links") ?: JSONArray()
+                    val items = (0 until links.length()).mapNotNull { links.optJSONObject(it) }
+                        .filter { it.optString("url").startsWith("https://") }
+                    if (items.isNotEmpty()) {
+                        Column(cartao, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Ligações", color = PiColors.TextSecondary, fontSize = 12.sp)
+                            items.forEach { item ->
+                                val link = item.optString("url")
+                                Row(Modifier.fillMaxWidth().clickable { openUrl(context, link) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    publicSocialIcons[link]?.let { Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.size(22.dp).clip(CircleShape)) }
+                                    Text(item.optString("label"), color = PiColors.White, fontSize = 15.sp)
+                                }
                             }
                         }
-                        val phone = profile.optString("phone")
-                        if (phone.isNotBlank() && phone != "null") Text("Contacto: $phone", color = PiColors.White, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
-                        val introVideo = profile.optString("intro_video_key")
-                        if (introVideo.isNotBlank() && introVideo != "null") Text("Ver vídeo de apresentação", color = PiColors.White, modifier = Modifier.fillMaxWidth().clickable { openUrl(context, "$SITE/public-media/$introVideo") }.padding(vertical = 6.dp))
+                    }
+                    field("intro_video_key")?.let { video ->
+                        Text("Ver vídeo de apresentação", color = PiColors.White, textAlign = TextAlign.Center,
+                            modifier = cartao.clickable { openUrl(context, "$SITE/public-media/$video") })
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(enabled = !profileLoading && profile != null, onClick = {
-                    vm.openDirect(target) { id -> profileTarget = null; searching = false; query = ""; onOpenChat(ChatRef(id, target.name, target.id, null)) }
-                }) { Text("Adicionar contacto", color = PiColors.White) }
-            },
-            dismissButton = { TextButton(onClick = { profileTarget = null }) { Text("Fechar", color = PiColors.TextSecondary) } },
-        )
+            }
+        }
     }
     joinTarget?.let { g ->
         AlertDialog(
