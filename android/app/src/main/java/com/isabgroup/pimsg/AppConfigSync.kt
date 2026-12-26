@@ -6,6 +6,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -25,10 +27,13 @@ object AppConfigSync {
     private const val MAX_RESPONSE_BYTES = 64 * 1024
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _config = MutableStateFlow<JSONObject?>(null)
+    val config = _config.asStateFlow()
 
     fun refresh(context: Context) {
         val appContext = context.applicationContext
         scope.launch {
+            _config.value = cached(appContext)
             val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val lastFetch = prefs.getLong(KEY_FETCHED_AT, 0L)
             if (System.currentTimeMillis() - lastFetch < REFRESH_INTERVAL_MS) return@launch
@@ -70,6 +75,7 @@ object AppConfigSync {
                     .putLong(KEY_REVISION, revision)
                     .putLong(KEY_FETCHED_AT, System.currentTimeMillis())
                     .apply()
+                _config.value = config
             } catch (error: Exception) {
                 Log.w(TAG, "Não foi possível actualizar a configuração remota; mantém-se o cache local.", error)
             } finally {
