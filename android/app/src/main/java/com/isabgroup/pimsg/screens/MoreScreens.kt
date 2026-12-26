@@ -1,5 +1,6 @@
 package com.isabgroup.pimsg.screens
 
+import com.isabgroup.pimsg.ui.PiBackButton
 import android.content.ClipData
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -130,7 +131,7 @@ private fun copy(context: Context, label: String, text: String) {
 
 @Composable
 private fun Section(text: String) {
-    Text(text, color = PiColors.Gray, fontSize = 14.sp, modifier = Modifier.padding(top = 22.dp, bottom = 6.dp))
+    Text(text.uppercase(), color = Color(0xFF5AA2FF), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 24.dp, bottom = 10.dp))
 }
 
 // ---------------------------------------------------------------- Perfil
@@ -387,6 +388,8 @@ fun ProfileScreen(onBack: () -> Unit, onOpenChat: (ChatRef) -> Unit) {
                             contentDescription = "Fotografia do perfil",
                             modifier = Modifier
                                 .size(104.dp)
+                                .border(3.dp, Color(0xFF0A6CF0), androidx.compose.foundation.shape.CircleShape)
+                                .padding(6.dp)
                                 .clip(androidx.compose.foundation.shape.CircleShape)
                                 .clickable { openAvatarPicker() },
                             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
@@ -397,6 +400,7 @@ fun ProfileScreen(onBack: () -> Unit, onOpenChat: (ChatRef) -> Unit) {
                                 .size(104.dp)
                                 .clip(androidx.compose.foundation.shape.CircleShape)
                                 .background(PiColors.SurfaceHigh)
+                                .border(3.dp, Color(0xFF0A6CF0), androidx.compose.foundation.shape.CircleShape)
                                 .clickable { openAvatarPicker() },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -414,7 +418,7 @@ fun ProfileScreen(onBack: () -> Unit, onOpenChat: (ChatRef) -> Unit) {
                 Text(name.ifBlank { "Conta verificada" }, color = PiColors.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 VerifiedBadge()
             }
-            PiButton(if (mediaUploading) "A carregar fotografia..." else "Alterar fotografia", { openAvatarPicker() }, primary = false, enabled = !mediaUploading)
+            TextButton(enabled = !mediaUploading, onClick = { openAvatarPicker() }) { Text(if (mediaUploading) "A carregar fotografia..." else "Alterar fotografia", color = Color(0xFF5AA2FF), fontWeight = FontWeight.SemiBold) }
             if (mediaUploading) androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth(0.72f), color = PiColors.White, trackColor = PiColors.SurfaceHigh)
             if (avatarKey != null) {
                 TextButton(onClick = {
@@ -432,14 +436,14 @@ fun ProfileScreen(onBack: () -> Unit, onOpenChat: (ChatRef) -> Unit) {
 
         Section("Informações pessoais")
         OutlinedTextField(
-            shape = RoundedCornerShape(22.dp), value = name, onValueChange = { value -> name = value.take(60); scheduleProfileSave(name, bio, showPhone, showOnlineStatus) }, label = { Text("Nome") }, singleLine = true, colors = piFieldColors(), modifier = Modifier.fillMaxWidth())
+            shape = RoundedCornerShape(14.dp), value = name, onValueChange = { value -> name = value.take(60); scheduleProfileSave(name, bio, showPhone, showOnlineStatus) }, label = { Text("Nome") }, singleLine = true, colors = piFieldColors(), modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
-            shape = RoundedCornerShape(22.dp), value = bio, onValueChange = { value -> bio = value.take(300); scheduleProfileSave(name, bio, showPhone, showOnlineStatus) }, label = { Text("Biografia / apresentação") }, minLines = 3, supportingText = { Text("${bio.length}/300") }, colors = piFieldColors(), modifier = Modifier.fillMaxWidth())
+            shape = RoundedCornerShape(14.dp), value = bio, onValueChange = { value -> bio = value.take(300); scheduleProfileSave(name, bio, showPhone, showOnlineStatus) }, label = { Text("Biografia / apresentação") }, minLines = 3, supportingText = { Text("${bio.length}/300") }, colors = piFieldColors(), modifier = Modifier.fillMaxWidth())
 
         Section("E-mail e verificação")
         OutlinedTextField(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(14.dp),
             value = email,
             onValueChange = { email = it.take(180); if (it.trim() != FirebaseAuth.getInstance().currentUser?.email) emailVerified = false },
             label = { Text("E-mail") },
@@ -2010,7 +2014,7 @@ fun BillingOrdersScreen(onBack: () -> Unit) {
     fun date(value: Long): String = if (value <= 0L) "—" else java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale("pt", "AO")).apply { timeZone = java.util.TimeZone.getTimeZone("Africa/Luanda") }.format(java.util.Date(value))
     Column(Modifier.fillMaxSize().background(PiColors.Background).systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Filled.Close, contentDescription = "Voltar", tint = PiColors.White) }
+            PiBackButton(onBack)
             Text("Pedidos e Pagamentos", color = PiColors.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {

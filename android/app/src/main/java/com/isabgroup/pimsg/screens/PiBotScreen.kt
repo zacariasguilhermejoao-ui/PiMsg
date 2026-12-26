@@ -1,5 +1,6 @@
 package com.isabgroup.pimsg.screens
 
+import com.isabgroup.pimsg.ui.PiBackButton
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -366,9 +367,7 @@ private fun PiAiChatScreen(onBack: () -> Unit, initialCredits: Int?, initialPro:
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            IconButton(onClick = { view.playClick(); onBack() }) {
-                Icon(PiIcons.Back, contentDescription = "Voltar", tint = PiColors.White)
-            }
+            PiBackButton(onBack)
             Box(contentAlignment = Alignment.BottomEnd) {
                 PiBotAvatar(size = 23.dp)
                 if (busy) Box(Modifier.size(7.dp).scale(pulse).background(Color(0xFF8AB4F8), CircleShape))
