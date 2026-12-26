@@ -229,6 +229,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        AppConfigSync.refresh(applicationContext)
         PiI18n.init(this)
         runCatching { PiMsgMedia.ensureFolders(this) }
         // Evita zoom de sistema na interface
