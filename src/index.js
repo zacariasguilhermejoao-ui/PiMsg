@@ -201,6 +201,33 @@ async function handle(request, env) {
   const path = url.pathname;
   const method = request.method === "POST" && request.headers.get("x-http-method-override") === "PATCH" ? "PATCH" : request.method;
 
+  if (path === "/app-config" && method === "GET") {
+    return new Response(JSON.stringify({
+      revision: 1,
+      updated_at: "2026-12-26T00:00:00.000Z",
+      app: {
+        package_name: "com.pimsg.isabstudio",
+        minimum_version_code: 4,
+        latest_version_code: 4,
+        latest_version_name: "1.0.2"
+      },
+      features: {
+        remote_config: true,
+        announcements: true,
+        maintenance_mode: false
+      },
+      presentation: {
+        announcement: null,
+        theme: "system"
+      }
+    }), {
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "public, max-age=300"
+      }
+    });
+  }
+
   if (path === "/health") return json({ ok: true, app: "PiMsg" });
 
   const publicResponse = await handlePublic(request, env);
