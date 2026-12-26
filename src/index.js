@@ -201,6 +201,27 @@ async function handle(request, env) {
   const path = url.pathname;
   const method = request.method === "POST" && request.headers.get("x-http-method-override") === "PATCH" ? "PATCH" : request.method;
 
+  if (path === "/app-config" && method === "GET") {
+    const row = await env.DB.prepare(
+      "SELECT revision, config_json, updated_at FROM app_remote_config WHERE config_key = 'public' LIMIT 1"
+    ).first();
+    if (!row) return fail(503, "configuração remota ainda não inicializada");
+    let payload;
+    try {
+      payload = JSON.parse(row.config_json);
+    } catch {
+      return fail(503, "configuração remota inválida");
+    }
+    payload.revision = Number(row.revision);
+    payload.updated_at = new Date(Number(row.updated_at)).toISOString();
+    return new Response(JSON.stringify(payload), {
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "public, max-age=60"
+      }
+    });
+  }
+
   if (path === "/health") return json({ ok: true, app: "PiMsg" });
 
   const publicResponse = await handlePublic(request, env);
