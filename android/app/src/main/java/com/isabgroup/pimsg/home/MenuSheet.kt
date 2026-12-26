@@ -1,5 +1,7 @@
 package com.isabgroup.pimsg.home
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.foundation.border
 import com.isabgroup.pimsg.ui.PiBackButton
