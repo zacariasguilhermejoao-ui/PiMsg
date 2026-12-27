@@ -675,6 +675,7 @@ export default {
          AND NOT EXISTS (SELECT 1 FROM messages msg WHERE msg.media_id = m.id AND msg.deleted_at IS NULL)
          AND NOT EXISTS (SELECT 1 FROM stories s WHERE s.media_id = m.id AND s.expires_at > ?)
          AND NOT EXISTS (SELECT 1 FROM contact_links cl WHERE cl.image_media_id = m.id)
+         AND NOT EXISTS (SELECT 1 FROM conversations gc WHERE gc.avatar_key = m.id)
          AND NOT EXISTS (SELECT 1 FROM users u WHERE u.avatar_key = m.id OR u.intro_video_key = m.id OR u.profile_cover_key = m.id)
        ORDER BY m.created_at ASC LIMIT 100`
     ).bind(now - 24 * 60 * 60 * 1000, now).all();

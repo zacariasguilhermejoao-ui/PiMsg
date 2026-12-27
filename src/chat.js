@@ -195,6 +195,36 @@ export async function handleChat(request, env, me, path, method) {
     return json({ id, invite_code: invite }, 201);
   }
 
+  const groupRoute = path.match(/^\/v1\/groups\/([\w-]+)\/(profile|avatar)$/);
+  if (groupRoute) {
+    const convId = groupRoute[1];
+    const mem = await membership(env, convId, me.id);
+    const group = mem && await env.DB.prepare(
+      "SELECT name, description, avatar_key FROM conversations WHERE id = ? AND type = 'group'"
+    ).bind(convId).first();
+    if (!group) return fail(404, "grupo nao encontrado");
+    const canEdit = mem.role === "owner" || mem.role === "admin";
+
+    if (groupRoute[2] === "profile" && method === "GET") {
+      const members = await env.DB.prepare(
+        `SELECT u.id, u.display_name AS name, u.avatar_key, cm.role FROM conversation_members cm
+         JOIN users u ON u.id = cm.user_id
+         WHERE cm.conversation_id = ? AND cm.left_at IS NULL ORDER BY cm.joined_at LIMIT 256`
+      ).bind(convId).all();
+      return json({ ...group, can_edit: canEdit, members: members.results });
+    }
+
+    if (groupRoute[2] === "avatar" && method === "PUT") {
+      if (!canEdit) return fail(403, "apenas os administradores podem mudar a foto");
+      const b = await request.json().catch(() => ({}));
+      const media = await env.DB.prepare("SELECT mime FROM media WHERE id = ? AND owner_id = ?")
+        .bind(b.media_id || "", me.id).first();
+      if (!media || !String(media.mime).startsWith("image/")) return fail(400, "imagem invalida");
+      await env.DB.prepare("UPDATE conversations SET avatar_key = ? WHERE id = ?").bind(b.media_id, convId).run();
+      return json({ ok: true, avatar_key: b.media_id });
+    }
+  }
+
   const preview = path.match(/^\/v1\/groups\/preview\/([A-Za-z0-9]+)$/);
   if (preview && method === "GET") {
     const g = await env.DB.prepare(
@@ -326,7 +356,14 @@ export async function handleChat(request, env, me, path, method) {
            AND (m.expires_at IS NULL OR m.expires_at > ?) AND m.created_at < ? AND m.created_at >= ?
          ORDER BY m.created_at DESC LIMIT ?`
       ).bind(me.id, me.id, convId, now, before, floor, limit).all();
-      return json({ messages: r.results });
+      // Grupos: membros e até quando cada um leu, para mostrar quem viu cada mensagem.
+      const members = await env.DB.prepare(
+        `SELECT u.id, u.display_name AS name, u.avatar_key, cm.last_read_at
+         FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
+         JOIN users u ON u.id = cm.user_id
+         WHERE cm.conversation_id = ? AND c.type = 'group' AND cm.left_at IS NULL LIMIT 256`
+      ).bind(convId).all();
+      return json({ messages: r.results, members: members.results });
     }
 
     if (action === "messages" && method === "POST") {
@@ -442,7 +479,11 @@ export async function handleChat(request, env, me, path, method) {
            WHERE c.type = 'direct' AND cm.user_id = ?3 AND cm.left_at IS NULL) LIMIT 1`
       ).bind(m.id, now, me.id).first();
       const p = await env.DB.prepare("SELECT 1 AS ok FROM users WHERE avatar_key = ?1 OR intro_video_key = ?1 OR profile_cover_key = ?1 LIMIT 1").bind(m.id).first();
-      allowed = !!(s || p);
+      const g = await env.DB.prepare(
+        `SELECT 1 AS ok FROM conversations c JOIN conversation_members cm ON cm.conversation_id = c.id
+         WHERE c.avatar_key = ?1 AND cm.user_id = ?2 AND cm.left_at IS NULL LIMIT 1`
+      ).bind(m.id, me.id).first();
+      allowed = !!(s || p || g);
     }
     if (!allowed) return fail(403, "sem acesso");
     const obj = await env.MEDIA.get(m.r2_key);

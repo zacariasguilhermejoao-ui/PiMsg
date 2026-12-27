@@ -271,7 +271,7 @@ export async function handleExtra(request, env, me, path, method) {
 
   if (path === "/v1/stories" && method === "GET") {
     const r = await env.DB.prepare(
-      `SELECT s.id, s.user_id, u.display_name AS user_name, u.ring_color, s.media_id, s.caption, s.created_at,
+      `SELECT s.id, s.user_id, u.display_name AS user_name, u.ring_color, u.avatar_key, s.media_id, s.caption, s.created_at,
          EXISTS (SELECT 1 FROM story_views v WHERE v.story_id = s.id AND v.viewer_id = ?1) AS viewed,
          (SELECT m.mime FROM media m WHERE m.id = s.media_id) AS mime
        FROM stories s JOIN users u ON u.id = s.user_id
@@ -290,6 +290,17 @@ export async function handleExtra(request, env, me, path, method) {
   if (storyView && method === "POST") {
     await env.DB.prepare("INSERT OR IGNORE INTO story_views (story_id, viewer_id, viewed_at) VALUES (?,?,?)").bind(storyView[1], me.id, now).run();
     return json({ ok: true });
+  }
+  // Quem viu: só o dono do story pode consultar.
+  const storyViews = path.match(/^\/v1\/stories\/([\w-]+)\/views$/);
+  if (storyViews && method === "GET") {
+    const mine = await env.DB.prepare("SELECT 1 AS ok FROM stories WHERE id = ? AND user_id = ?").bind(storyViews[1], me.id).first();
+    if (!mine) return fail(403, "sem acesso");
+    const r = await env.DB.prepare(
+      `SELECT u.id, u.display_name AS name, u.avatar_key, v.viewed_at FROM story_views v JOIN users u ON u.id = v.viewer_id
+       WHERE v.story_id = ? AND v.viewer_id <> ? ORDER BY v.viewed_at DESC LIMIT 300`
+    ).bind(storyViews[1], me.id).all();
+    return json({ viewers: r.results });
   }
   const storyDel = path.match(/^\/v1\/stories\/([\w-]+)$/);
   if (storyDel && method === "DELETE") {
