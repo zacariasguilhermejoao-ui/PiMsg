@@ -1,5 +1,10 @@
 package com.isabgroup.pimsg
 
+import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
+import com.google.android.play.core.appupdate.AppUpdateOptions
+import com.google.android.play.core.install.model.AppUpdateType
+import com.google.android.play.core.install.model.UpdateAvailability
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -49,8 +54,6 @@ import com.isabgroup.pimsg.home.StoryItem
 import com.isabgroup.pimsg.home.StoryViewer
 import com.isabgroup.pimsg.screens.LinksScreen
 import com.isabgroup.pimsg.screens.PiBotScreen
-import com.isabgroup.pimsg.screens.PlansScreen
-import com.isabgroup.pimsg.screens.BillingOrdersScreen
 import com.isabgroup.pimsg.screens.PiMsgBusinessScreen
 import com.isabgroup.pimsg.screens.ProfileScreen
 import com.isabgroup.pimsg.screens.QrScreen
@@ -74,6 +77,27 @@ import java.net.URL
 data class PendingPiLink(val type: String, val value: String, val notifyOnOpen: Boolean = false)
 
 class MainActivity : ComponentActivity() {
+
+    // Atualização dentro da app (só funciona em instalações feitas pela Play Store).
+    private val updateManager by lazy { AppUpdateManagerFactory.create(this) }
+    private val updateLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { }
+
+    private fun checkForUpdate(onlyResume: Boolean) {
+        updateManager.appUpdateInfo.addOnSuccessListener { info ->
+            val interrupted = info.updateAvailability() == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
+            val available = !onlyResume && info.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE
+            if ((interrupted || available) && info.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE)) {
+                updateManager.startUpdateFlowForResult(
+                    info, updateLauncher, AppUpdateOptions.newBuilder(AppUpdateType.IMMEDIATE).build(),
+                )
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        checkForUpdate(onlyResume = true)
+    }
 
     val facebookCallbackManager: CallbackManager by lazy { CallbackManager.Factory.create() }
 
@@ -223,6 +247,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Conversa pedida ao tocar numa notificação. */
+    var pendingChat by mutableStateOf<ChatRef?>(null)
+
+    private fun parseChatIntent(intent: Intent) {
+        val id = intent.getStringExtra("open_chat_id") ?: return
+        pendingChat = ChatRef(
+            id,
+            intent.getStringExtra("open_chat_title").orEmpty(),
+            intent.getStringExtra("open_chat_other")?.takeIf { it.isNotBlank() },
+            intent.getStringExtra("open_chat_invite")?.takeIf { it.isNotBlank() },
+        )
+        intent.removeExtra("open_chat_id")
+    }
+
     /** Conteúdo recebido via share (texto/ficheiros de outras apps). */
     var pendingShare by mutableStateOf<ShareIncoming?>(null)
         private set
@@ -231,6 +269,8 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         AppConfigSync.refresh(applicationContext)
+        if (savedInstanceState == null) parseChatIntent(intent)
+        if (savedInstanceState == null) checkForUpdate(onlyResume = false)
         PiI18n.init(this)
         runCatching { PiMsgMedia.ensureFolders(this) }
         // Evita zoom de sistema na interface
@@ -280,6 +320,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        parseChatIntent(intent)
         pendingShare = intent.parseShare()
         parsePiLinkIntent(intent)
     }
@@ -301,8 +342,6 @@ private sealed interface Screen {
     data object DesktopDevices : Screen
     data object Links : Screen
     data object PiBot : Screen
-    data object Plans : Screen
-    data object BillingOrders : Screen
     data object Business : Screen
     data object Tools : Screen
     data object Accessibility : Screen
@@ -379,6 +418,13 @@ private fun AppRoot(activity: MainActivity) {
     LaunchedEffect(splash) {
         if (!splash) verifyClock()
     }
+    LaunchedEffect(activity.pendingChat, signedIn) {
+        val chat = activity.pendingChat
+        if (chat != null && signedIn) {
+            navigateTo(Screen.Chat(chat))
+            activity.pendingChat = null
+        }
+    }
     LaunchedEffect(activity.pendingPiLink, signedIn) {
         if (activity.pendingPiLink != null && signedIn) { screen = Screen.Home; backStack = emptyList() }
     }
@@ -422,8 +468,6 @@ private fun AppRoot(activity: MainActivity) {
                                 "devices" -> navigateFromHomeMenu(Screen.DesktopDevices)
                                 "links" -> navigateFromHomeMenu(Screen.Links)
                                 "bot" -> navigateFromHomeMenu(Screen.PiBot)
-                                "plans" -> navigateFromHomeMenu(Screen.Plans)
-                                "payments" -> navigateFromHomeMenu(Screen.BillingOrders)
                                 "business" -> navigateFromHomeMenu(Screen.Business)
                                 "tools" -> navigateFromHomeMenu(Screen.Tools)
                                 "accessibility" -> navigateFromHomeMenu(Screen.Accessibility)
@@ -459,12 +503,10 @@ private fun AppRoot(activity: MainActivity) {
                     is Screen.DesktopDevices -> DesktopDevicesScreen(onBack = { goBack() })
                     is Screen.Security -> SecurityScreen(onBack = { goBack() })
                     is Screen.Links -> LinksScreen(onBack = { goBack() })
-                    is Screen.PiBot -> PiBotScreen(onBack = { goBack() }, onPlans = { navigateTo(Screen.Plans) })
-                    is Screen.Plans -> PlansScreen(onBack = { goBack() })
-                    is Screen.BillingOrders -> BillingOrdersScreen(onBack = { goBack() })
+                    is Screen.PiBot -> PiBotScreen(onBack = { goBack() }, onPlans = { Unit })
                     is Screen.Business -> PiMsgBusinessScreen(
                         onBack = { goBack() },
-                        onPlans = { navigateTo(Screen.Plans) },
+                        onPlans = { Unit },
                         onLinks = { navigateTo(Screen.Links) },
                         onBots = { navigateTo(Screen.PiBot) },
                     )
@@ -473,7 +515,7 @@ private fun AppRoot(activity: MainActivity) {
                         onQr = { navigateTo(Screen.QR) },
                         onPiBot = { navigateTo(Screen.PiBot) },
                         onLinks = { navigateTo(Screen.Links) },
-                        onPlans = { navigateTo(Screen.Plans) },
+                        onPlans = { Unit },
                     )
                     is Screen.Accessibility -> AccessibilityScreen(
                         onBack = { goBack() },
