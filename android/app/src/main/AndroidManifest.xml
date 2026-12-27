@@ -51,6 +51,10 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <receiver
+            android:name=".ReplyReceiver"
+            android:exported="false" />
+
         <service
             android:name=".PiMsgMessagingService"
             android:exported="false">
