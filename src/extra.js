@@ -14,11 +14,8 @@ const REQUEST_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const requestCode = (n) =>
   Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => REQUEST_ALPHABET[b % REQUEST_ALPHABET.length]).join("");
 
-async function isPro(env, userId, now) {
-  const r = await env.DB.prepare(
-    "SELECT 1 AS ok FROM subscriptions WHERE user_id = ? AND status IN ('active','grace') AND expires_at > ? LIMIT 1"
-  ).bind(userId, now).first();
-  return !!r;
+async function isPro() {
+  return true; // fase sem planos
 }
 
 

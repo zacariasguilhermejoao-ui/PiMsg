@@ -25,22 +25,12 @@ function localDay(tz) {
   }
 }
 
-async function isPro(env, userId, now) {
-  const r = await env.DB.prepare(
-    "SELECT 1 AS ok FROM subscriptions WHERE user_id = ? AND status IN ('active','grace') AND expires_at > ? LIMIT 1"
-  ).bind(userId, now).first();
-  return !!r;
+async function isPro() {
+  return true; // fase sem planos
 }
 
-async function mediaStorageLimit(env, userId, now) {
-  const sub = await env.DB.prepare(
-    "SELECT plan FROM subscriptions WHERE user_id = ? AND status IN ('active','grace') AND expires_at > ? ORDER BY expires_at DESC LIMIT 1"
-  ).bind(userId, now).first();
-  const plan = String(sub?.plan || "");
-  if (plan.startsWith("business")) return 20 * 1024 * 1024 * 1024;
-  if (plan.startsWith("pro")) return 5 * 1024 * 1024 * 1024;
-  if (plan.startsWith("plus")) return 2 * 1024 * 1024 * 1024;
-  return 250 * 1024 * 1024;
+async function mediaStorageLimit() {
+  return 5 * 1024 * 1024 * 1024; // igual para todos
 }
 
 
@@ -77,29 +67,8 @@ async function isBlockedBetween(env, a, b) {
   return !!r;
 }
 
-async function planSend(env, me, now) {
-  if (await isPro(env, me.id, now)) return { ok: true, stmts: [] };
-  const day = localDay(me.timezone);
-  const credits = await env.DB.prepare("SELECT * FROM user_credits WHERE user_id = ?").bind(me.id).first();
-  const usage = await env.DB.prepare("SELECT messages_sent FROM daily_usage WHERE user_id = ? AND day = ?")
-    .bind(me.id, day).first();
-  const sent = usage?.messages_sent || 0;
-  const bump = env.DB.prepare(
-    "INSERT INTO daily_usage (user_id, day, messages_sent) VALUES (?,?,1) ON CONFLICT(user_id, day) DO UPDATE SET messages_sent = messages_sent + 1"
-  ).bind(me.id, day);
-  if (credits && credits.unlimited_until > now) return { ok: true, stmts: [bump] };
-  if (sent < FREE_DAILY_MESSAGES) return { ok: true, stmts: [bump] };
-  if (credits && credits.extra_messages > 0) {
-    return {
-      ok: true,
-      stmts: [
-        bump,
-        env.DB.prepare("UPDATE user_credits SET extra_messages = extra_messages - 1, updated_at = ? WHERE user_id = ? AND extra_messages > 0")
-          .bind(now, me.id),
-      ],
-    };
-  }
-  return { ok: false };
+async function planSend() {
+  return { ok: true, stmts: [] }; // sem limite de mensagens
 }
 
 export async function handleChat(request, env, me, path, method) {
@@ -116,7 +85,10 @@ export async function handleChat(request, env, me, path, method) {
            AND m.sender_id <> ?1 AND m.deleted_at IS NULL) AS unread,
         (SELECT kind FROM messages m WHERE m.conversation_id = c.id AND m.deleted_at IS NULL ORDER BY m.created_at DESC LIMIT 1) AS last_kind,
         (SELECT body FROM messages m WHERE m.conversation_id = c.id AND m.deleted_at IS NULL ORDER BY m.created_at DESC LIMIT 1) AS last_body,
-        EXISTS (SELECT 1 FROM typing_states ts WHERE ts.conversation_id = c.id AND ts.user_id <> ?1 AND ts.updated_at > ?2) AS other_typing
+        EXISTS (SELECT 1 FROM typing_states ts WHERE ts.conversation_id = c.id AND ts.user_id <> ?1 AND ts.updated_at > ?2) AS other_typing,
+        (SELECT u2.display_name FROM typing_states ts JOIN users u2 ON u2.id = ts.user_id
+           WHERE ts.conversation_id = c.id AND ts.user_id <> ?1 AND ts.updated_at > ?2
+           ORDER BY ts.updated_at DESC LIMIT 1) AS typing_name
        FROM conversation_members cm
        JOIN conversations c ON c.id = cm.conversation_id
        LEFT JOIN users u ON c.type = 'direct' AND u.id = (CASE WHEN c.user_a_id = ?1 THEN c.user_b_id ELSE c.user_a_id END)
@@ -242,7 +214,8 @@ export async function handleChat(request, env, me, path, method) {
     await env.DB.prepare(
       `INSERT INTO conversation_members (conversation_id, user_id, sees_history, joined_at)
        VALUES (?,?,?,?)
-       ON CONFLICT(conversation_id, user_id) DO UPDATE SET left_at = NULL, sees_history = excluded.sees_history, joined_at = excluded.joined_at`
+       ON CONFLICT(conversation_id, user_id) DO UPDATE SET left_at = NULL, sees_history = excluded.sees_history, joined_at = excluded.joined_at
+       WHERE conversation_members.left_at IS NOT NULL`
     ).bind(g.id, me.id, sees, now).run();
     return json({ id: g.id });
   }
@@ -426,13 +399,13 @@ export async function handleChat(request, env, me, path, method) {
     const quota = await mediaStorageLimit(env, me.id, now);
     const current = await env.DB.prepare("SELECT COALESCE(SUM(size_bytes), 0) AS used FROM media WHERE owner_id = ?").bind(me.id).first();
     const usedBefore = Number(current?.used || 0);
-    if (usedBefore + size > quota) return fail(413, "Atingiste o espaço de armazenamento do teu plano. Liberta espaço ou muda de plano.", { reason: "storage_quota_exceeded", used_bytes: usedBefore, limit_bytes: quota });
+    if (usedBefore + size > quota) return fail(413, "Atingiste o espaço de armazenamento. Liberta espaço para continuar.", { reason: "storage_quota_exceeded", used_bytes: usedBefore, limit_bytes: quota });
     const reservation = await env.DB.prepare(
       `INSERT INTO user_storage_usage (user_id, used_bytes, updated_at) VALUES (?, ?, ?)
        ON CONFLICT(user_id) DO UPDATE SET used_bytes = user_storage_usage.used_bytes + ?, updated_at = ?
        WHERE user_storage_usage.used_bytes + ? <= ? RETURNING used_bytes`
     ).bind(me.id, usedBefore + size, now, size, now, size, quota).first();
-    if (!reservation) return fail(413, "Atingiste o espaço de armazenamento do teu plano. Liberta espaço ou muda de plano.", { reason: "storage_quota_exceeded", limit_bytes: quota });
+    if (!reservation) return fail(413, "Atingiste o espaço de armazenamento. Liberta espaço para continuar.", { reason: "storage_quota_exceeded", limit_bytes: quota });
     const id = crypto.randomUUID();
     const key = `${me.id}/${id}`;
     try {
@@ -485,7 +458,7 @@ export async function handleChat(request, env, me, path, method) {
 async function notifyMessage(env, me, convId, kind, body) {
   try {
     const r = await env.DB.prepare(
-      `SELECT cm.user_id, c.type, c.name FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
+      `SELECT cm.user_id, c.type, c.name, c.invite_code FROM conversation_members cm JOIN conversations c ON c.id = cm.conversation_id
        WHERE cm.conversation_id = ?1 AND cm.left_at IS NULL AND cm.user_id <> ?2 AND cm.is_muted = 0
        AND cm.user_id NOT IN (SELECT blocker_id FROM blocks WHERE blocked_id = ?2) LIMIT 100`
     ).bind(convId, me.id).all();
@@ -498,7 +471,10 @@ async function notifyMessage(env, me, convId, kind, body) {
       r.results.map((x) => x.user_id),
       group ? r.results[0].name : me.display_name,
       group ? `${me.display_name}: ${preview}` : preview,
-      { type: "message", conversation_id: convId }
+      { type: "message", conversation_id: convId,
+        chat_title: group ? r.results[0].name : me.display_name,
+        other_id: group ? "" : me.id,
+        invite_code: group ? r.results[0].invite_code || "" : "" }
     );
   } catch (err) {
     console.error(JSON.stringify({ msg: "notificacao falhou", error: String(err) }));

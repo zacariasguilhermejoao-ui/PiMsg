@@ -23,10 +23,8 @@ function localDay(timeZone) {
   try { return new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date()); }
   catch { return new Date().toISOString().slice(0, 10); }
 }
-async function subscriptionFor(env, userId, now = Date.now()) {
-  return env.DB.prepare(
-    "SELECT plan FROM subscriptions WHERE user_id = ? AND status IN ('active','grace') AND expires_at > ? ORDER BY expires_at DESC LIMIT 1"
-  ).bind(userId, now).first();
+async function subscriptionFor() {
+  return { plan: "business" }; // fase sem planos: todos com acesso
 }
 async function reserveGlobalRequest(env, day, now) {
   const row = await env.DB.prepare(
@@ -57,7 +55,7 @@ async function reservePaidAi(env, me, now) {
   ).bind(me.id, day, now, limits.ai).first();
   if (!usage) {
     await releaseGlobalRequest(env, day);
-    return { error: fail(429, "Atingiste o limite diário de utilização dos bots com IA do teu plano.", { reason: "bot_daily_limit", limit: limits.ai, plan: sub.plan }) };
+    return { error: fail(429, "Atingiste o limite diário de utilização dos bots com IA.", { reason: "bot_daily_limit", limit: limits.ai, plan: sub.plan }) };
   }
   return { sub, day, globalDay, requests: usage.requests, limit: limits.ai };
 }
@@ -141,7 +139,7 @@ export async function handleBots(request, env, me, path, method) {
        ON CONFLICT(user_id, day) DO UPDATE SET translations = translations + 1, updated_at = excluded.updated_at
        WHERE translations < ? RETURNING translations`
     ).bind(me.id, day, now, translationLimit).first();
-    if (!usage) return fail(429, `Atingiste o limite de ${translationLimit} traduções de hoje do teu plano. O limite será renovado à meia-noite (hora de Angola).`, { reason: "translation_daily_limit", limit: translationLimit, remaining: 0 });
+    if (!usage) return fail(429, `Atingiste o limite de ${translationLimit} traduções de hoje. O limite será renovado à meia-noite (hora de Angola).`, { reason: "translation_daily_limit", limit: translationLimit, remaining: 0 });
     if (!await reserveGlobalRequest(env, globalDay, now)) {
       await env.DB.prepare("UPDATE bot_translation_usage SET translations = CASE WHEN translations > 0 THEN translations - 1 ELSE 0 END, updated_at = ? WHERE user_id = ? AND day = ?").bind(Date.now(), me.id, day).run();
       return fail(503, "O limite diário global de IA do PiMsg foi atingido. Tenta novamente amanhã.", { reason: "global_ai_daily_limit" });

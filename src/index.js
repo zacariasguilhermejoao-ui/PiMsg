@@ -358,7 +358,7 @@ async function handle(request, env) {
       business: { ai: 50, translations: 150, custom_bots: 20, reminders: 500, business: true },
     }[tier];
     const mediaUsage = await env.DB.prepare("SELECT COALESCE(SUM(size_bytes), 0) AS used FROM media WHERE owner_id = ?").bind(me.id).first();
-    const storageLimits = { free: 250, plus: 2048, pro: 5120, business: 20480 };
+    const storageLimits = { free: 5120, plus: 2048, pro: 5120, business: 20480 };
     const storageLimitBytes = storageLimits[tier] * 1024 * 1024;
     return json({
       current_plan: sub ? sub.plan : "free",
@@ -666,12 +666,15 @@ export default {
           .bind(now, reminder.id).run();
       }
     }
+    // A limpeza de ficheiros le muitas linhas: corre so uma vez por hora (minuto 0).
+    if (new Date(controller.scheduledTime).getUTCMinutes() !== 0) return;
     // Remove abandoned uploads and files no longer referenced by messages, active stories or profiles.
     const orphaned = await env.DB.prepare(
       `SELECT m.id, m.owner_id, m.r2_key, m.size_bytes FROM media m
        WHERE m.created_at < ?
          AND NOT EXISTS (SELECT 1 FROM messages msg WHERE msg.media_id = m.id AND msg.deleted_at IS NULL)
          AND NOT EXISTS (SELECT 1 FROM stories s WHERE s.media_id = m.id AND s.expires_at > ?)
+         AND NOT EXISTS (SELECT 1 FROM contact_links cl WHERE cl.image_media_id = m.id)
          AND NOT EXISTS (SELECT 1 FROM users u WHERE u.avatar_key = m.id OR u.intro_video_key = m.id OR u.profile_cover_key = m.id)
        ORDER BY m.created_at ASC LIMIT 100`
     ).bind(now - 24 * 60 * 60 * 1000, now).all();
