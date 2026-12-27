@@ -4,7 +4,7 @@
   "vars": { "FIREBASE_PROJECT_ID": "pimsg-c29f1" },
   "compatibility_date": "2026-11-25",
   "compatibility_flags": ["nodejs_compat"],
-  "triggers": { "crons": ["*/5 * * * *"] },
+  "triggers": { "crons": ["* * * * *"] },
   "routes": [
     { "pattern": "pimsg.tchilopop.com", "custom_domain": true }
   ],
