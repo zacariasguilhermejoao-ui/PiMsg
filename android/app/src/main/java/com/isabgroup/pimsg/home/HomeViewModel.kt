@@ -33,6 +33,7 @@ data class ChatItem(
     val otherId: String? = null,
     val inviteCode: String? = null,
     val isTyping: Boolean = false,
+    val typingName: String? = null,
     val isOnline: Boolean = false,
 )
 
@@ -137,6 +138,7 @@ class HomeViewModel : ViewModel() {
                         inviteCode = o.str("invite_code"),
                         isTyping = o.optInt("other_typing", 0) == 1 || o.optBoolean("other_typing"),
                         isOnline = o.optInt("other_online", 0) == 1 || o.optBoolean("other_online"),
+                        typingName = o.str("typing_name"),
                     )
                 }
                 _state.update { it.copy(loading = false, chats = list) }
@@ -183,11 +185,11 @@ class HomeViewModel : ViewModel() {
         _state.update { it.copy(notice = null) }
     }
 
-    fun postStory(contentResolver: ContentResolver, uri: Uri) {
+    fun postStory(contentResolver: ContentResolver, uri: Uri, context: android.content.Context) {
         viewModelScope.launch {
             _state.update { it.copy(notice = "A preparar e carregar o story...") }
             try {
-                val uploaded = uploadUri(contentResolver, uri)
+                val uploaded = uploadUri(contentResolver, uri, context)
                 if (!uploaded.mime.startsWith("image/") && !uploaded.mime.startsWith("video/")) {
                     throw ApiException(400, "story exige imagem ou vídeo")
                 }
@@ -213,7 +215,7 @@ class HomeViewModel : ViewModel() {
             } catch (e: ApiException) {
                 val msg = when {
                     e.code == 402 && e.reason == "limit_contacts" ->
-                        "Limite de 30 conversas do plano Free atingido. Ative o plano Pro para falar com mais pessoas."
+                        "Não foi possível abrir a conversa. Tente novamente."
                     e.code == 403 -> "Não é possível conversar com este utilizador."
                     else -> "Não foi possível abrir a conversa."
                 }

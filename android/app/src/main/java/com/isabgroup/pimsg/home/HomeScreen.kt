@@ -1,5 +1,6 @@
 package com.isabgroup.pimsg.home
 
+import androidx.lifecycle.repeatOnLifecycle
 import com.isabgroup.pimsg.ui.PiBackButton
 import android.Manifest
 import android.content.BroadcastReceiver
@@ -40,6 +41,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.OutlinedTextField
 import com.isabgroup.pimsg.ui.PiText as Text
@@ -282,7 +284,7 @@ fun HomeScreen(
 
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val pickStory = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) vm.postStory(context.contentResolver, uri)
+        if (uri != null) vm.postStory(context.contentResolver, uri, context.applicationContext)
     }
     val pickProfileCover = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
@@ -350,10 +352,13 @@ fun HomeScreen(
             runCatching { Push.register(context) }
         }
     }
+    val listLifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current
     LaunchedEffect(Unit) {
-        while (true) {
-            delay(5000)
-            if (Api.hasInternet(context)) vm.load(silent = true)
+        listLifecycle.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                delay(3000)
+                if (Api.hasInternet(context)) vm.load(silent = true)
+            }
         }
     }
     DisposableEffect(Unit) {
@@ -426,7 +431,6 @@ fun HomeScreen(
         runCatching {
             val me = Api.get("/v1/me")
             ownProfileName = me.optString("name", "O meu perfil")
-            ownPlan = runCatching { Api.get("/v1/plan").optString("current_plan", "free") }.getOrDefault("free")
             val key = me.optString("avatar_key").takeIf { it.isNotBlank() && it != "null" }
             val coverKey = me.optString("profile_cover_key").takeIf { it.isNotBlank() && it != "null" }
             homeProfile.edit().putString("name", ownProfileName).putString("avatar_key", key).putString("profile_cover_key", coverKey).apply()
@@ -733,7 +737,11 @@ fun HomeScreen(
                     items(state.chats, key = { it.id }) { c ->
                         val stories = c.otherId?.let { state.stories[it] }.orEmpty()
                         PersonRow(
-                            title = c.title, subtitle = if (c.isTyping) "A escrever..." else c.preview, unread = c.unread,
+                            title = c.title, subtitle = when {
+                                !c.isTyping -> c.preview
+                                c.inviteCode != null && c.typingName != null -> "${c.typingName} está a escrever..."
+                                else -> "A escrever..."
+                            }, unread = c.unread,
                             ring = if (stories.isNotEmpty()) parseColor(c.ringColor) else null,
                             onAvatarClick = if (stories.isNotEmpty()) ({ onOpenStories(stories) }) else null,
                             isOnline = c.isOnline,
@@ -753,46 +761,22 @@ fun HomeScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(
-                    Modifier.size(52.dp).clickable {
-                        pickStory.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                    },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier.size(46.dp).border(2.dp, Color(0xFF0A6CF0), CircleShape).padding(3.dp)
-                            .clip(CircleShape).background(PiColors.Surface),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val avatar = ownProfileAvatar
-                        if (avatar != null) {
-                            Image(
-                                bitmap = avatar.asImageBitmap(),
-                                contentDescription = "Criar story",
-                                modifier = Modifier.fillMaxSize().clip(CircleShape),
-                                contentScale = ContentScale.Crop,
-                            )
-                        } else {
-                            Icon(
-                                androidx.compose.material.icons.Icons.Filled.Person,
-                                contentDescription = "Criar story",
-                                tint = PiColors.TextSecondary,
-                                modifier = Modifier.size(23.dp),
-                            )
+                Row(
+                    Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).background(PiColors.SurfaceHigh)
+                        .clickable {
+                            pickStory.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                         }
-                    }
-                    Box(
-                        Modifier.align(Alignment.BottomEnd).size(18.dp).clip(CircleShape)
-                            .background(Color.White).border(1.5.dp, PiColors.Background, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            androidx.compose.material.icons.Icons.Filled.Add,
-                            contentDescription = null,
-                            tint = Color(0xFF0A6CF0),
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
+                        .padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        androidx.compose.material.icons.Icons.Outlined.PhotoCamera,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Text("Story", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
