@@ -457,6 +457,9 @@ private fun AppRoot(activity: MainActivity) {
                 when (val s = screen) {
                     is Screen.Home, is Screen.HomeMenu -> HomeScreen(
                         openMenuOnStart = s is Screen.HomeMenu,
+                        // O ecrã atual acompanha o menu: ao fechar, deixa de ser o destino do Voltar.
+                        onMenuVisibility = { open -> screen = if (open) Screen.HomeMenu else Screen.Home },
+                        onOpenBots = { navigateTo(Screen.PiBot) },
                         onSignOut = ::signOut,
                         onOpenChat = { navigateTo(Screen.Chat(it)) },
                         onOpenStories = { navigateTo(Screen.Stories(it)) },
