@@ -49,16 +49,20 @@ suspend fun decodeBitmapUri(cr: ContentResolver, uri: Uri, maxDimension: Int = 2
 
 // Lê o conteúdo pelo ContentResolver. O URI pode apontar para a galeria, Documentos ou nuvem;
  // não deve ser convertido num caminho de ficheiro local nem depender do tamanho informado pelo provider.
-suspend fun uploadUri(cr: ContentResolver, uri: Uri): Uploaded = withContext(Dispatchers.IO) {
-    val mime = cr.getType(uri) ?: "application/octet-stream"
+suspend fun uploadUri(cr: ContentResolver, uri: Uri, context: Context? = null): Uploaded = withContext(Dispatchers.IO) {
+    var mime = cr.getType(uri) ?: "application/octet-stream"
     var name: String? = null
     cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
         if (c.moveToFirst()) name = c.getString(0)
     }
-    val staged = File.createTempFile("pimsg_upload_", ".tmp")
+    val video = if (context != null && mime.startsWith("video/")) prepareVideo(context, uri) else null
+    if (video != null) mime = "video/mp4"
+    val staged = video ?: File.createTempFile("pimsg_upload_", ".tmp")
     try {
+        if (video == null) {
         val input = cr.openInputStream(uri) ?: throw ApiException(400, "Não foi possível abrir o ficheiro seleccionado.")
         input.use { source -> staged.outputStream().use { target -> source.copyTo(target) } }
+        }
         val actualSize = staged.length()
         if (actualSize <= 0L) throw ApiException(400, "O ficheiro está vazio ou não pode ser lido.")
         if (actualSize > MAX_BYTES) throw ApiException(413, "ficheiro demasiado grande")
