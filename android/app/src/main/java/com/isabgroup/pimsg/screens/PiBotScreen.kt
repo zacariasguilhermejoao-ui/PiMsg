@@ -97,10 +97,10 @@ fun PiBotScreen(onBack: () -> Unit, onPlans: () -> Unit = {}) {
         "pi-bots" -> PiCustomBotsScreen(onBack = { selected = null })
         else -> ScreenFrame("Bots PiMsg", onBack) {
             Text("Assistentes e ferramentas", color = PiColors.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-            Text("Os bots avançados utilizam recursos de IA e estão incluídos no plano pago.", color = PiColors.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 5.dp, bottom = 12.dp))
+            Text("Os bots avançados utilizam recursos de IA.", color = PiColors.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 5.dp, bottom = 12.dp))
             Column(Modifier.fillMaxWidth().background(PiColors.Surface, RoundedCornerShape(14.dp)).padding(13.dp)) {
-                Text(if (isPaid) "Plano pago activo · $aiRemaining pedidos de IA hoje" else "Plano Free · tradução gratuita", color = PiColors.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (isPaid) "O teu plano inclui ${translationRemaining ?: 0} traduções por dia." else "Tens direito a ${translationRemaining ?: 4} de 4 traduções por dia. Os restantes bots exigem um plano pago.", color = PiColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
+                Text("$aiRemaining pedidos de IA hoje", color = PiColors.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("${translationRemaining ?: 0} traduções disponíveis hoje.", color = PiColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
             }
             if (loading) Text("A carregar bots…", color = PiColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(top = 14.dp))
             catalogError?.let { Text(it, color = PiColors.Danger, fontSize = 13.sp, modifier = Modifier.padding(top = 14.dp)) }
@@ -424,9 +424,8 @@ private fun PiAiChatScreen(onBack: () -> Unit, initialCredits: Int?, initialPro:
             if (showPlanOffer) {
                 item {
                     Column(Modifier.fillMaxWidth().background(PiColors.Surface, RoundedCornerShape(16.dp)).padding(15.dp)) {
-                        Text("Os teus créditos terminaram", color = PiColors.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Subscreve um plano PiMsg para continuares a conversar com o Pi AI e desbloqueares mais pedidos diários, tradução ampliada, bots e outras ferramentas.", color = PiColors.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 6.dp))
-                        Text("Ver planos e vantagens  →", color = Color(0xFF9BE7A5), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp).clickable { onPlans() })
+                        Text("Chegaste ao limite de hoje", color = PiColors.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Volta amanhã para continuares a conversar com o Pi AI.", color = PiColors.TextSecondary, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
             }
