@@ -19,6 +19,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -182,6 +186,8 @@ private fun readCachedChats(context: android.content.Context, tab: Tab): List<Ch
                 otherId = item.optString("otherId").takeIf { it.isNotBlank() },
                 inviteCode = item.optString("inviteCode").takeIf { it.isNotBlank() },
                 isOnline = item.optBoolean("isOnline", false),
+                isFavorite = item.optBoolean("isFavorite", false),
+                lastAt = item.optLong("lastAt", 0L),
             )
         }
     }.getOrDefault(emptyList())
@@ -233,6 +239,8 @@ fun HomeScreen(
     onOpenStories: (List<StoryItem>) -> Unit,
     onNavigate: (String) -> Unit,
     openMenuOnStart: Boolean = false,
+    onMenuVisibility: (Boolean) -> Unit = {},
+    onOpenBots: () -> Unit = {},
     initialContactCode: String? = null,
     initialContactSlug: String? = null,
     initialGroupCode: String? = null,
@@ -247,7 +255,7 @@ fun HomeScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    var menuOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(openMenuOnStart) }
     LaunchedEffect(openMenuOnStart) { if (openMenuOnStart) menuOpen = true }
     var joinTarget by remember { mutableStateOf<GroupItem?>(null) }
     var profileTarget by remember { mutableStateOf<UserItem?>(null) }
@@ -267,8 +275,10 @@ fun HomeScreen(
     var lastUserInteractionAt by remember { mutableStateOf(System.currentTimeMillis()) }
     var robotIdleTrigger by remember { mutableStateOf(0) }
     var giftIdleTrigger by remember { mutableStateOf(0) }
-    var storyAvatarKeys by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val focus = remember { FocusRequester() }
+    var actionChat by remember { mutableStateOf<ChatItem?>(null) }
+    var pinnedIds by remember { mutableStateOf(ChatListPrefs.pinned(context)) }
+    var listVersion by remember { mutableStateOf(0) }
 
     LaunchedEffect(Unit) {
         var triggerRobot = true
@@ -330,6 +340,8 @@ fun HomeScreen(
                         otherId = item.optString("otherId").takeIf { it.isNotBlank() },
                         inviteCode = item.optString("inviteCode").takeIf { it.isNotBlank() },
                         isOnline = item.optBoolean("isOnline", false),
+                        isFavorite = item.optBoolean("isFavorite", false),
+                        lastAt = item.optLong("lastAt", 0L),
                     )
                 }
                 vm.restoreCachedChats(cached)
@@ -402,7 +414,8 @@ fun HomeScreen(
                 array.put(JSONObject().put("id", item.id).put("title", item.title)
                     .put("preview", item.preview).put("unread", item.unread)
                     .put("isGroup", item.isGroup).put("ringColor", item.ringColor).put("avatarKey", item.avatarKey)
-                    .put("otherId", item.otherId).put("inviteCode", item.inviteCode).put("isOnline", item.isOnline))
+                    .put("otherId", item.otherId).put("inviteCode", item.inviteCode).put("isOnline", item.isOnline)
+                    .put("isFavorite", item.isFavorite).put("lastAt", item.lastAt))
             }
             context.getSharedPreferences("pimsg_offline", android.content.Context.MODE_PRIVATE)
                 .edit().putString("chats_${state.tab.key}", array.toString()).putString("chats", array.toString()).apply()
@@ -518,23 +531,8 @@ fun HomeScreen(
         .filter { it.key != state.myId && it.value.isNotEmpty() }
         .map { entry -> entry.value.sortedBy { it.createdAt } }
         .sortedByDescending { it.lastOrNull()?.createdAt ?: 0L }
-        .take(4)
 
-    LaunchedEffect(otherStories.map { it.firstOrNull()?.userId }) {
-        if (!Api.hasInternet(context)) return@LaunchedEffect
-        val keys = storyAvatarKeys.toMutableMap()
-        otherStories.forEach { group ->
-            val userId = group.firstOrNull()?.userId ?: return@forEach
-            if (!keys.containsKey(userId)) {
-                runCatching {
-                    val profile = Api.get("/v1/users/$userId")
-                    val key = profile.optString("avatar_key").takeIf { it.isNotBlank() && it != "null" }
-                    if (key != null) keys[userId] = key
-                }
-            }
-        }
-        storyAvatarKeys = keys
-    }
+
 
     Column(
         Modifier.fillMaxSize().background(PiColors.Background).systemBarsPadding()
@@ -551,7 +549,7 @@ fun HomeScreen(
             Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { view.playClick(); menuOpen = true }) {
+            IconButton(onClick = { view.playClick(); menuOpen = true; onMenuVisibility(true) }) {
                 Box(
                     Modifier.size(44.dp).border(
                         3.dp,
@@ -693,6 +691,7 @@ fun HomeScreen(
                 )
             }
         ) {
+            val visibleChats = remember(state.chats, pinnedIds, listVersion) { ChatListPrefs.arrange(context, state.chats) }
             when {
                 showResults -> LazyColumn(Modifier.fillMaxSize()) {
                     if (state.searching && state.results.isEmpty() && state.groupResults.isEmpty()) {
@@ -724,17 +723,17 @@ fun HomeScreen(
                         )
                     }
                     items(state.groupResults, key = { "g" + it.id }) { g ->
-                        PersonRow(title = g.name, subtitle = "Grupo, toque para entrar", ring = null, unread = 0, onClick = { joinTarget = g })
+                        PersonRow(title = g.name, subtitle = "Grupo, toque para entrar", ring = null, unread = 0, isGroup = true, onClick = { joinTarget = g })
                     }
                 }
                 state.loading || (initialSkeleton && state.chats.isEmpty()) -> Column { repeat(8) { ChatRowSkeleton() } }
                 state.error != null -> Hint(state.error!!)
-                state.chats.isEmpty() -> EmptyTabState(
+                visibleChats.isEmpty() -> EmptyTabState(
                     tab = state.tab,
-                    onOpenBots = { onNavigate("bot") },
+                    onOpenBots = onOpenBots,
                 )
                 else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(state.chats, key = { it.id }) { c ->
+                    items(visibleChats, key = { it.id }) { c ->
                         val stories = c.otherId?.let { state.stories[it] }.orEmpty()
                         PersonRow(
                             title = c.title, subtitle = when {
@@ -746,6 +745,9 @@ fun HomeScreen(
                             onAvatarClick = if (stories.isNotEmpty()) ({ onOpenStories(stories) }) else null,
                             isOnline = c.isOnline,
                             avatarKey = c.avatarKey,
+                            isGroup = c.isGroup,
+                            isPinned = c.id in pinnedIds,
+                            onLongClick = { view.playClick(); actionChat = c },
                             onClick = { onOpenChat(ChatRef(c.id, c.title, c.otherId, c.inviteCode)) },
                         )
                     }
@@ -781,28 +783,31 @@ fun HomeScreen(
             }
         }
 
+        val storyGroups = listOf(myStories).filter { it.isNotEmpty() } + otherStories
         Image(
             painterResource(R.drawable.pimsg_logo), contentDescription = "PiMsg",
             modifier = Modifier.align(Alignment.CenterHorizontally)
-                .padding(top = if (otherStories.isEmpty()) 14.dp else 6.dp, bottom = if (otherStories.isEmpty()) 14.dp else 6.dp).height(26.dp),
+                .padding(top = if (storyGroups.isEmpty()) 14.dp else 6.dp, bottom = if (storyGroups.isEmpty()) 14.dp else 6.dp).height(26.dp),
         )
-        if (otherStories.isNotEmpty()) {
+        if (storyGroups.isNotEmpty()) {
             Row(
-                Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                otherStories.forEach { group ->
+                storyGroups.forEach { group ->
                     val story = group.last()
-                    val fresh = group.any { !it.viewed }
-                    val ring = if (fresh) Color(0xFFB7E4C7) else Color(0xFF777777)
-                    Box(
-                        Modifier.padding(horizontal = 4.dp).size(48.dp)
-                            .clip(CircleShape).border(2.dp, ring, CircleShape)
-                            .clickable { onOpenStories(group) },
-                        contentAlignment = Alignment.Center,
+                    val mine = story.userId == state.myId
+                    val ring = if (!mine && group.any { !it.viewed }) Color(0xFF0A6CF0) else Color(0xFF55565C)
+                    Column(
+                        Modifier.width(68.dp).clip(RoundedCornerShape(10.dp)).clickable { view.playClick(); onOpenStories(group) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        CachedAvatar(avatarKey = storyAvatarKeys[story.userId], modifier = Modifier.size(42.dp))
+                        Box(Modifier.size(60.dp).border(2.5.dp, ring, CircleShape).padding(5.dp)) {
+                            CachedAvatar(avatarKey = story.avatarKey, modifier = Modifier.fillMaxSize())
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(if (mine) "O meu story" else story.userName, color = PiColors.White, fontSize = 11.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -817,7 +822,7 @@ fun HomeScreen(
             profileCover = ownProfileCover,
             profilePlan = ownPlan,
             onPickCover = { pickProfileCover.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-            onDismiss = { menuOpen = false },
+            onDismiss = { menuOpen = false; onMenuVisibility(false) },
             onItem = { key ->
                 when (key) {
                     "terms", "privacy", "refund", "support" -> openUrl(context, "$SITE/$key")
@@ -828,6 +833,28 @@ fun HomeScreen(
                     else -> onNavigate(key)
                 }
             },
+        )
+    }
+
+    actionChat?.let { chat ->
+        ChatActionsDialog(
+            chat = chat,
+            pinned = chat.id in pinnedIds,
+            onDismiss = { actionChat = null },
+            onPin = {
+                ChatListPrefs.setPinned(context, chat.id, chat.id !in pinnedIds)
+                pinnedIds = ChatListPrefs.pinned(context)
+                actionChat = null
+            },
+            onFavorite = { vm.setFavorite(chat.id, !chat.isFavorite); actionChat = null },
+            onRead = { vm.markRead(chat.id); actionChat = null },
+            onDelete = {
+                ChatListPrefs.delete(context, chat.id, chat.lastAt)
+                pinnedIds = ChatListPrefs.pinned(context)
+                listVersion++
+                actionChat = null
+            },
+            onLeave = { vm.leaveGroup(chat.id); actionChat = null },
         )
     }
 
@@ -998,7 +1025,7 @@ private fun Hint(text: String) {
 
 // Linha de conversa. O circulo colorido aparece quando a pessoa tem story ativo; tocar nele abre o story.
 @Composable
-private fun CachedAvatar(avatarKey: String?, modifier: Modifier = Modifier) {
+private fun CachedAvatar(avatarKey: String?, modifier: Modifier = Modifier, isGroup: Boolean = false) {
     val context = LocalContext.current
     var bitmap by remember(avatarKey) { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(avatarKey) {
@@ -1017,11 +1044,12 @@ private fun CachedAvatar(avatarKey: String?, modifier: Modifier = Modifier) {
         Image(bitmap!!.asImageBitmap(), contentDescription = "Fotografia do contacto",
             modifier = modifier.clip(CircleShape), contentScale = ContentScale.Crop)
     } else {
-        Image(painterResource(R.drawable.default_avatar), contentDescription = null,
+        Image(painterResource(if (isGroup) R.drawable.default_group else R.drawable.default_avatar), contentDescription = null,
             contentScale = ContentScale.Crop, modifier = modifier.clip(CircleShape))
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PersonRow(
     title: String,
@@ -1032,15 +1060,18 @@ private fun PersonRow(
     onAvatarClick: (() -> Unit)? = null,
     isOnline: Boolean = false,
     avatarKey: String? = null,
+    isGroup: Boolean = false,
+    isPinned: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         var avatar = if (ring != null) Modifier.border(2.5.dp, ring, CircleShape).padding(4.dp) else Modifier.padding(4.dp)
         if (onAvatarClick != null) avatar = avatar.clip(CircleShape).clickable(onClick = onAvatarClick)
         Box(avatar) {
-            CachedAvatar(avatarKey = avatarKey, modifier = Modifier.size(48.dp))
+            CachedAvatar(avatarKey = avatarKey, modifier = Modifier.size(48.dp), isGroup = isGroup)
             if (isOnline) {
                 Box(
                     Modifier.align(Alignment.BottomEnd).size(12.dp).clip(CircleShape)
@@ -1053,6 +1084,10 @@ private fun PersonRow(
             Text(title, color = PiColors.White, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(2.dp))
             Text(subtitle, color = PiColors.TextSecondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (isPinned) {
+            Icon(androidx.compose.material.icons.Icons.Filled.PushPin, contentDescription = "Fixada",
+                tint = PiColors.Gray, modifier = Modifier.padding(end = 8.dp).size(16.dp))
         }
         if (unread > 0) {
             Box(

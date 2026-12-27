@@ -35,6 +35,8 @@ data class ChatItem(
     val isTyping: Boolean = false,
     val typingName: String? = null,
     val isOnline: Boolean = false,
+    val isFavorite: Boolean = false,
+    val lastAt: Long = 0L,
 )
 
 data class UserItem(
@@ -58,6 +60,7 @@ data class StoryItem(
     val createdAt: Long,
     val mime: String?,
     val viewed: Boolean,
+    val avatarKey: String? = null,
 )
 
 data class HomeState(
@@ -133,12 +136,14 @@ class HomeViewModel : ViewModel() {
                         unread = o.optInt("unread", 0),
                         isGroup = group,
                         ringColor = o.str("other_ring"),
-                        avatarKey = o.str("other_avatar"),
+                        avatarKey = o.str(if (group) "avatar_key" else "other_avatar"),
                         otherId = o.str("other_id"),
                         inviteCode = o.str("invite_code"),
                         isTyping = o.optInt("other_typing", 0) == 1 || o.optBoolean("other_typing"),
                         isOnline = o.optInt("other_online", 0) == 1 || o.optBoolean("other_online"),
                         typingName = o.str("typing_name"),
+                        isFavorite = o.optInt("is_favorite", 0) == 1,
+                        lastAt = o.optLong("last_message_at", 0L),
                     )
                 }
                 _state.update { it.copy(loading = false, chats = list) }
@@ -173,11 +178,31 @@ class HomeViewModel : ViewModel() {
                     createdAt = story.optLong("created_at"),
                     mime = story.str("mime"),
                     viewed = story.optBoolean("viewed"),
+                    avatarKey = story.str("avatar_key"),
                 )
             }
             _state.update { it.copy(myId = me, stories = items.groupBy { story -> story.userId }) }
         } catch (_: Exception) {
             // A lista de conversas continua utilizável se os stories estiverem indisponíveis.
+        }
+    }
+
+    fun setFavorite(id: String, value: Boolean) = chatAction {
+        Api.put("/v1/chats/$id/favorite", JSONObject().put("value", value))
+    }
+
+    fun markRead(id: String) = chatAction { Api.post("/v1/chats/$id/read", JSONObject()) }
+
+    fun leaveGroup(id: String) = chatAction { Api.post("/v1/chats/$id/leave", JSONObject()) }
+
+    private fun chatAction(request: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                request()
+                load(silent = true)
+            } catch (_: Exception) {
+                _state.update { it.copy(notice = "Não foi possível concluir. Verifique a Internet.") }
+            }
         }
     }
 

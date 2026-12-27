@@ -49,8 +49,23 @@ import com.isabgroup.pimsg.ui.PiColors
 import com.isabgroup.pimsg.ui.PiIcons
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ExperimentalMaterial3Api
+import com.isabgroup.pimsg.R
+import com.isabgroup.pimsg.chat.Avatar
+import com.isabgroup.pimsg.chat.rememberMediaBitmap
 
-// Visualizador de stories: X volta, Pular passa para o seguinte. Fotos avancam sozinhas ao fim de 6 segundos.
+private data class Viewer(val id: String, val name: String, val avatarKey: String?)
+
+// Toque à direita avança, à esquerda volta, manter o dedo pausa. O dono vê quem viu e pode apagar.
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StoryViewer(stories: List<StoryItem>, onClose: () -> Unit) {
     if (stories.isEmpty()) { onClose(); return }
@@ -62,11 +77,27 @@ fun StoryViewer(stories: List<StoryItem>, onClose: () -> Unit) {
     var bitmap by remember(story.id) { mutableStateOf<Bitmap?>(null) }
     var failed by remember(story.id) { mutableStateOf(false) }
     val progress = remember(story.id) { Animatable(0f) }
+    var holding by remember { mutableStateOf(false) }
+    var viewers by remember(story.id) { mutableStateOf<List<Viewer>?>(null) }
+    var showViewers by remember(story.id) { mutableStateOf(false) }
+    var confirmDelete by remember(story.id) { mutableStateOf(false) }
+    val paused = holding || showViewers || confirmDelete
 
     fun next() { if (index < stories.lastIndex) index++ else onClose() }
+    fun previous() { if (index > 0) index-- }
 
     LaunchedEffect(story.id) {
         runCatching { Api.post("/v1/stories/${story.id}/view", JSONObject()) }
+        // Só responde ao dono do story.
+        runCatching {
+            val array = Api.get("/v1/stories/${story.id}/views").getJSONArray("viewers")
+            viewers = (0 until array.length()).map {
+                val o = array.getJSONObject(it)
+                Viewer(o.getString("id"), o.optString("name"), if (o.isNull("avatar_key")) null else o.optString("avatar_key"))
+            }
+        }
+    }
+    LaunchedEffect(story.id) {
         if (!isVideo) {
             try {
                 val d = Api.download("/v1/media/${story.mediaId}")
@@ -77,28 +108,32 @@ fun StoryViewer(stories: List<StoryItem>, onClose: () -> Unit) {
             }
         }
     }
-    LaunchedEffect(story.id, bitmap) {
-        if (bitmap != null) {
-            progress.animateTo(1f, tween(6000, easing = LinearEasing))
+    LaunchedEffect(story.id, bitmap, paused) {
+        if (bitmap != null && !paused) {
+            progress.animateTo(1f, tween(((1f - progress.value) * 6000).toInt(), easing = LinearEasing))
             next()
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) {
+    Box(
+        Modifier.fillMaxSize().background(Color.Black).systemBarsPadding().pointerInput(Unit) {
+            detectTapGestures(
+                onPress = { holding = true; tryAwaitRelease(); holding = false },
+                onLongPress = {},
+                onTap = { if (it.x < size.width / 3) previous() else next() },
+            )
+        },
+    ) {
         bitmap?.let {
             Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         }
         if (isVideo) {
-            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Vídeo", color = PiColors.White, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "Abrir vídeo", color = Color.Black, fontSize = 16.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(24.dp)).background(PiColors.White)
-                        .padding(horizontal = 22.dp, vertical = 12.dp)
-                        .let { m -> m.then(Modifier.clickableNoRipple { scope.launch { runCatching { openRemoteMedia(context, story.mediaId, story.userName) } } }) },
-                )
-            }
+            Text(
+                "Abrir vídeo", color = Color.Black, fontSize = 16.sp,
+                modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(24.dp)).background(PiColors.White)
+                    .clickable { scope.launch { runCatching { openRemoteMedia(context, story.mediaId, story.userName) } } }
+                    .padding(horizontal = 22.dp, vertical = 12.dp),
+            )
         }
         if (failed) Text("Não foi possível abrir o story.", color = PiColors.Gray, modifier = Modifier.align(Alignment.Center))
 
@@ -111,23 +146,66 @@ fun StoryViewer(stories: List<StoryItem>, onClose: () -> Unit) {
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(story.userName, color = PiColors.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 PiBackButton(onClose)
+                Avatar(rememberMediaBitmap(story.avatarKey), R.drawable.default_avatar, Modifier.size(38.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(if (viewers != null) "O meu story" else story.userName, color = PiColors.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        android.text.format.DateUtils.getRelativeTimeSpanString(
+                            story.createdAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS,
+                        ).toString(),
+                        color = PiColors.Gray, fontSize = 12.sp,
+                    )
+                }
+                if (viewers != null) TextButton(onClick = { confirmDelete = true }) { Text("Apagar", color = PiColors.White) }
             }
         }
 
-        Row(Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(20.dp), verticalAlignment = Alignment.Bottom) {
-            Text(story.caption.orEmpty(), color = PiColors.White, fontSize = 16.sp, modifier = Modifier.weight(1f))
-            Spacer(Modifier.width(12.dp))
-            Text(
-                "Pular", color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.clip(RoundedCornerShape(24.dp)).background(PiColors.White)
-                    .clickableNoRipple { next() }.padding(horizontal = 22.dp, vertical = 12.dp),
-            )
+        Column(
+            Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            story.caption?.takeIf { it.isNotBlank() }?.let { Text(it, color = PiColors.White, fontSize = 16.sp) }
+            viewers?.let { list ->
+                TextButton(onClick = { showViewers = true }) {
+                    Text("Visto por ${list.size}", color = PiColors.White, fontSize = 15.sp)
+                }
+            }
         }
     }
-}
 
-private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
-    this.then(Modifier.clickable(onClick = onClick))
+    if (showViewers) {
+        ModalBottomSheet(onDismissRequest = { showViewers = false }, containerColor = PiColors.Surface) {
+            val list = viewers.orEmpty()
+            Text(if (list.isEmpty()) "Ainda ninguém viu" else "Visto por ${list.size}", color = PiColors.White,
+                fontSize = 17.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+                items(list, key = { it.id }) { person ->
+                    Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(rememberMediaBitmap(person.avatarKey), R.drawable.default_avatar, Modifier.size(40.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Text(person.name, color = PiColors.White, fontSize = 16.sp)
+                    }
+                }
+            }
+        }
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Apagar este story?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        runCatching { Api.delete("/v1/stories/${story.id}") }
+                            .onSuccess { onClose() }
+                            .onFailure { confirmDelete = false }
+                    }
+                }) { Text("Apagar") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancelar") } },
+        )
+    }
+}
