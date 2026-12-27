@@ -9,7 +9,7 @@ import android.database.sqlite.SQLiteOpenHelper
  * Cache persistente de mensagens e fila de envio local.
  * A base fica no armazenamento privado da aplicação e sobrevive ao fecho/reinício do telefone.
  */
-internal class LocalChatStore(context: Context) :
+internal class LocalChatStore(private val context: Context) :
     SQLiteOpenHelper(context.applicationContext, "pimsg_local.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -46,8 +46,9 @@ internal class LocalChatStore(context: Context) :
         readableDatabase.query(
             "messages",
             arrayOf("id", "sender_id", "kind", "body", "media_id", "created_at", "expires_at", "pending", "read_by_peer"),
-            "conversation_id = ? AND (expires_at IS NULL OR expires_at > ?)",
-            arrayOf(conversationId, System.currentTimeMillis().toString()),
+            "conversation_id = ? AND (expires_at IS NULL OR expires_at > ?) AND created_at > ?",
+            arrayOf(conversationId, System.currentTimeMillis().toString(),
+                com.isabgroup.pimsg.home.ChatListPrefs.clearedAt(context, conversationId).toString()),
             null, null, "created_at DESC"
         ).use { c ->
             while (c.moveToNext()) {

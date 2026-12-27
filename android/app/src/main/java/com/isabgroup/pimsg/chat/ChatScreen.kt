@@ -38,6 +38,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -179,6 +180,9 @@ fun ChatScreen(
     var disappearingSeconds by remember { mutableStateOf(0) }
     var info by remember { mutableStateOf<String?>(null) }
     var peerProfileOpen by remember { mutableStateOf(false) }
+    var groupProfileOpen by remember { mutableStateOf(false) }
+    var groupInfo by remember(ref.id) { mutableStateOf<org.json.JSONObject?>(null) }
+    var groupRefresh by remember { mutableStateOf(0) }
     var peerProfileLoading by remember { mutableStateOf(false) }
     var peerProfile by remember { mutableStateOf<JSONObject?>(null) }
     var peerAvatar by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
@@ -188,6 +192,14 @@ fun ChatScreen(
     var forwardError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val isGroup = ref.inviteCode != null
+    LaunchedEffect(ref.id, groupRefresh, groupProfileOpen) {
+        if (isGroup) runCatching { Api.get("/v1/groups/${ref.id}/profile") }.onSuccess { groupInfo = it }
+    }
+    val groupPhoto = rememberMediaBitmap(groupInfo?.takeIf { !it.isNull("avatar_key") }?.optString("avatar_key")?.takeIf { it.isNotBlank() })
+    val openProfile = {
+        if (isGroup) groupProfileOpen = true
+        else if (!ref.otherId.isNullOrBlank()) peerProfileOpen = true
+    }
     val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     var recording by remember { mutableStateOf(false) }
     var voiceRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
@@ -433,18 +445,17 @@ fun ChatScreen(
                         Image(peerAvatar!!.asImageBitmap(), contentDescription = "Fotografia de perfil de ${title}",
                             modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
                     } else {
-                        Icon(Icons.Filled.Person, "Perfil de ${title}", tint = PiColors.Gray, modifier = Modifier.size(22.dp))
+                        Image(painterResource(com.isabgroup.pimsg.R.drawable.default_avatar), contentDescription = "Perfil de ${title}", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     }
                 }
                 Spacer(Modifier.size(9.dp))
             }
             if (isGroup) {
-                Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF0A6CF0)), contentAlignment = Alignment.Center) {
-                    Text(title.take(1).uppercase(), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                }
+                Avatar(groupPhoto, com.isabgroup.pimsg.R.drawable.default_group,
+                    Modifier.size(40.dp).clip(CircleShape).clickable { view.playClick(); openProfile() })
                 Spacer(Modifier.size(9.dp))
             }
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).clickable { view.playClick(); openProfile() }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, color = PiColors.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
                     if (peerProfile?.optBoolean("verified_badge") == true) {
@@ -476,6 +487,8 @@ fun ChatScreen(
                         m,
                         mine = m.pending || m.senderId == state.myId,
                         vm = vm,
+                        members = if (isGroup) state.members else emptyList(),
+                        myId = state.myId,
                         onForward = { message ->
                             forwardMessage = message
                             forwardLoading = true
@@ -701,6 +714,17 @@ fun ChatScreen(
         )
     }
 
+    if (groupProfileOpen) {
+        GroupProfileDialog(
+            groupId = ref.id,
+            title = title,
+            info = groupInfo,
+            photo = groupPhoto,
+            onPhotoChanged = { groupRefresh++ },
+            onDismiss = { groupProfileOpen = false },
+        )
+    }
+
     if (peerProfileOpen) {
         val profile = peerProfile
         Dialog(
@@ -782,12 +806,13 @@ fun ChatScreen(
             Box(Modifier.size(88.dp).clip(CircleShape).background(PiColors.SurfaceHigh), contentAlignment = Alignment.Center) {
                 val photo = peerAvatar
                 if (photo != null && !isGroup) Image(photo.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                else Text(title.take(1).uppercase(), color = PiColors.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                else Avatar(if (isGroup) groupPhoto else null, if (isGroup) com.isabgroup.pimsg.R.drawable.default_group else com.isabgroup.pimsg.R.drawable.default_avatar, Modifier.fillMaxSize())
             }
             Text(title, color = PiColors.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
 
             Column(card) {
                 if (!isGroup && !ref.otherId.isNullOrBlank()) Item(Icons.Filled.Person, "Ver perfil") { close(); peerProfileOpen = true }
+                if (isGroup) Item(Icons.Filled.Person, "Perfil do grupo") { close(); groupProfileOpen = true }
                 val current = when (disappearingSeconds) { 86400 -> "24 horas"; 604800 -> "7 dias"; 7776000 -> "90 dias"; else -> "Desativadas" }
                 Item(Icons.Filled.AccessTime, "Mensagens temporárias", current) { section = if (section == "time") "" else "time" }
                 if (section == "time") {
@@ -1093,15 +1118,31 @@ private fun AttachmentPreview(context: Context, uri: android.net.Uri) {
 
 
 @Composable
-private fun Bubble(m: Message, mine: Boolean, vm: ChatViewModel, onForward: (Message) -> Unit) {
+private fun Bubble(
+    m: Message,
+    mine: Boolean,
+    vm: ChatViewModel,
+    members: List<GroupReader>,
+    myId: String?,
+    onForward: (Message) -> Unit,
+) {
+    val inGroup = members.isNotEmpty() && m.kind != "system"
+    val sender = members.firstOrNull { it.id == m.senderId }
+    val seenBy = if (inGroup && !m.pending) {
+        members.filter { it.id != m.senderId && it.id != myId && it.lastReadAt >= m.createdAt }
+    } else emptyList()
     val shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = if (mine) 18.dp else 4.dp, bottomEnd = if (mine) 4.dp else 18.dp)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var actionsOpen by remember(m.id) { mutableStateOf(false) }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+        if (inGroup && !mine) {
+            Avatar(rememberMediaBitmap(sender?.avatarKey), com.isabgroup.pimsg.R.drawable.default_avatar,
+                Modifier.align(Alignment.Bottom).padding(end = 6.dp).size(30.dp))
+        }
         Column(
-            Modifier.widthIn(max = 300.dp).clip(shape)
+            Modifier.widthIn(max = if (inGroup) 260.dp else 300.dp).clip(shape)
                 .onHold(m.id) {
                     if (m.kind != "system") {
                         haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
@@ -1113,6 +1154,9 @@ private fun Bubble(m: Message, mine: Boolean, vm: ChatViewModel, onForward: (Mes
         ) {
             val fg = Color.White
             val sub = if (mine) Color(0xFFDCEAFF) else Color(0xFFD6F2DC)
+            if (inGroup && !mine) {
+                Text(sender?.name ?: "Participante", color = sub, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
             when (m.kind) {
                 "text", "system" -> {
                     Text(m.body.orEmpty(), color = fg, fontSize = 16.sp)
@@ -1136,6 +1180,17 @@ private fun Bubble(m: Message, mine: Boolean, vm: ChatViewModel, onForward: (Mes
                         tint = if (m.readByPeer && !m.pending) Color(0xFF7FE7FF) else sub,
                         modifier = Modifier.size(15.dp),
                     )
+                }
+            }
+            if (seenBy.isNotEmpty()) {
+                Box(Modifier.padding(vertical = 5.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.2f)))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
+                    seenBy.take(4).forEach { reader ->
+                        Avatar(rememberMediaBitmap(reader.avatarKey), com.isabgroup.pimsg.R.drawable.default_avatar,
+                            Modifier.size(22.dp))
+                    }
+                    if (seenBy.size > 4) Text("+${seenBy.size - 4}", color = sub, fontSize = 11.sp,
+                        modifier = Modifier.padding(start = 12.dp))
                 }
             }
         }

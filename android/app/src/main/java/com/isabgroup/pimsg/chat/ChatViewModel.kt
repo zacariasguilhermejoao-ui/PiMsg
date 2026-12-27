@@ -46,7 +46,10 @@ data class Message(
     val readByPeer: Boolean = false,
 )
 
+data class GroupReader(val id: String, val name: String, val avatarKey: String?, val lastReadAt: Long)
+
 data class ChatState(
+    val members: List<GroupReader> = emptyList(),
     val messages: List<Message> = emptyList(),
     val myId: String? = null,
     val loading: Boolean = true,
@@ -118,7 +121,14 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
                 }
             }
             syncPending()
-            val arr = Api.get("/v1/chats/$convId/messages?limit=100").getJSONArray("messages")
+            val response = Api.get("/v1/chats/$convId/messages?limit=100")
+            val membersJson = response.optJSONArray("members")
+            val members = (0 until (membersJson?.length() ?: 0)).map {
+                val o = membersJson!!.getJSONObject(it)
+                GroupReader(o.getString("id"), o.optString("name"), o.str("avatar_key"), o.optLong("last_read_at"))
+            }
+            _state.update { it.copy(members = members) }
+            val arr = response.getJSONArray("messages")
             val serverMessages = (0 until arr.length()).mapNotNull { i ->
                 val o = arr.getJSONObject(i)
                 val messageId = o.getString("id")
