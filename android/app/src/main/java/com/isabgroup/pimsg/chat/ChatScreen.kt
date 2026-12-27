@@ -1,5 +1,14 @@
 package com.isabgroup.pimsg.chat
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Flag
 import com.isabgroup.pimsg.ui.PiBackButton
 
 import androidx.compose.ui.input.pointer.pointerInput
@@ -96,6 +105,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -178,6 +188,7 @@ fun ChatScreen(
     var forwardError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val isGroup = ref.inviteCode != null
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     var recording by remember { mutableStateOf(false) }
     var voiceRecorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var voiceFile by remember { mutableStateOf<File?>(null) }
@@ -186,6 +197,7 @@ fun ChatScreen(
     var voiceLevel by remember { mutableStateOf(0) }
 
     fun startVoiceRecording() {
+        stopActiveVoice?.invoke()
         try {
             val directory = File(context.cacheDir, "shared").apply { mkdirs() }
             val file = File(directory, "voice_${System.currentTimeMillis()}.m4a")
@@ -194,7 +206,7 @@ fun ChatScreen(
             recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
             recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
             recorder.setAudioSamplingRate(44100)
-            recorder.setAudioEncodingBitRate(96000)
+            recorder.setAudioEncodingBitRate(32000)
             recorder.setOutputFile(file.absolutePath)
             recorder.prepare()
             recorder.start()
@@ -213,6 +225,13 @@ fun ChatScreen(
             voiceFile?.delete()
             voiceFile = null
             vm.showError("Não foi possível iniciar a gravação. Verifique o microfone.")
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { voiceRecorder?.release() }
+            voiceRecorder = null
         }
     }
 
@@ -325,9 +344,26 @@ fun ChatScreen(
     }
 
     LaunchedEffect(convId) {
-        while (true) {
-            if (Api.hasInternet(context)) vm.refresh()
-            delay(5000)
+        lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            com.isabgroup.pimsg.ActiveChat.id = convId
+            androidx.core.app.NotificationManagerCompat.from(context).cancel(convId.hashCode())
+            try {
+                while (true) {
+                    if (Api.hasInternet(context)) vm.refresh()
+                    delay(5000)
+                }
+            } finally {
+                if (com.isabgroup.pimsg.ActiveChat.id == convId) com.isabgroup.pimsg.ActiveChat.id = null
+            }
+        }
+    }
+
+    LaunchedEffect(convId) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                if (Api.hasInternet(context)) vm.refreshTyping()
+                delay(3000)
+            }
         }
     }
 
@@ -418,7 +454,7 @@ fun ChatScreen(
                     }
                 }
                 Text(
-                    if (state.typingName != null) "a escrever…" else if (isGroup) "Grupo" else "Toque na foto para ver o perfil",
+                    if (state.typingName != null) (if (isGroup) "${state.typingName} está a escrever…" else "a escrever…") else if (isGroup) "Grupo" else "Toque na foto para ver o perfil",
                     color = if (state.typingName != null) Color(0xFF5AA2FF) else PiColors.TextSecondary, fontSize = 11.sp, maxLines = 1,
                 )
             }
@@ -1062,9 +1098,16 @@ private fun Bubble(m: Message, mine: Boolean, vm: ChatViewModel, onForward: (Mes
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var actionsOpen by remember(m.id) { mutableStateOf(false) }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Column(
             Modifier.widthIn(max = 300.dp).clip(shape)
+                .onHold(m.id) {
+                    if (m.kind != "system") {
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                        actionsOpen = true
+                    }
+                }
                 .background(if (mine) Color(0xFF0A6CF0) else Color(0xFF0E7A2A))
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
@@ -1094,53 +1137,88 @@ private fun Bubble(m: Message, mine: Boolean, vm: ChatViewModel, onForward: (Mes
                         modifier = Modifier.size(15.dp),
                     )
                 }
-                Box {
-                    IconButton(onClick = { actionsOpen = true }, modifier = Modifier.size(26.dp)) {
-                        Icon(Icons.Filled.MoreVert, "Opções da mensagem", tint = sub, modifier = Modifier.size(17.dp))
-                    }
-                    DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }) {
-                        if (m.kind == "text" && !m.body.isNullOrBlank()) {
-                            DropdownMenuItem(text = { Text("Copiar mensagem", color = PiColors.White) }, onClick = {
-                                actionsOpen = false
-                                (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                                    .setPrimaryClip(ClipData.newPlainText("Mensagem PiMsg", m.body))
-                            })
-                            DropdownMenuItem(text = { Text("Reencaminhar", color = PiColors.White) }, onClick = {
-                                actionsOpen = false
-                                onForward(m)
-                            })
-                        }
-                        if (m.mediaId != null) {
-                            DropdownMenuItem(text = { Text("Reencaminhar", color = PiColors.White) }, onClick = {
-                                actionsOpen = false
-                                onForward(m)
-                            })
-                            DropdownMenuItem(text = { Text("Abrir ficheiro", color = PiColors.White) }, onClick = {
-                                actionsOpen = false
-                                scope.launch { openMedia(context, m, vm) }
-                            })
-                        }
-                        if (m.kind != "system") {
-                            DropdownMenuItem(text = { Text("Apagar para mim", color = PiColors.White) }, onClick = {
-                                actionsOpen = false
-                                vm.deleteForMe(m)
-                            })
-                        }
-                        if (mine && !m.pending && m.kind != "system") {
-                            DropdownMenuItem(text = { Text("Apagar para todos", color = PiColors.Danger) }, onClick = {
-                                actionsOpen = false
-                                vm.deleteMessage(m)
-                            })
-                        } else if (!mine && m.kind != "system") {
-                            DropdownMenuItem(text = { Text("Denunciar mensagem", color = PiColors.White) }, onClick = {
-                                actionsOpen = false
-                                vm.reportMessage(m)
-                            })
-                        }
-                    }
-                }
             }
         }
+    }
+    if (actionsOpen) {
+        MessageActions(onDismiss = { actionsOpen = false }, preview = previewOf(m)) {
+            fun run(action: () -> Unit) { actionsOpen = false; action() }
+            if (m.kind == "text" && !m.body.isNullOrBlank()) {
+                ActionRow(Icons.Filled.ContentCopy, "Copiar mensagem") {
+                    run {
+                        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                            .setPrimaryClip(ClipData.newPlainText("Mensagem PiMsg", m.body))
+                    }
+                }
+                ActionRow(Icons.Filled.Share, "Reencaminhar") { run { onForward(m) } }
+            }
+            if (m.mediaId != null) {
+                ActionRow(Icons.Filled.Share, "Reencaminhar") { run { onForward(m) } }
+                ActionRow(Icons.Filled.OpenInNew, "Abrir ficheiro") { run { scope.launch { openMedia(context, m, vm) } } }
+            }
+            ActionRow(Icons.Filled.Delete, "Apagar para mim") { run { vm.deleteForMe(m) } }
+            if (mine && !m.pending) {
+                ActionRow(Icons.Filled.DeleteForever, "Apagar para todos", PiColors.Danger) { run { vm.deleteMessage(m) } }
+            } else if (!mine) {
+                ActionRow(Icons.Filled.Flag, "Denunciar mensagem", PiColors.Danger) { run { vm.reportMessage(m) } }
+            }
+        }
+    }
+}
+
+// Manter o dedo em qualquer parte do balão (texto, foto, vídeo, áudio) abre as opções.
+private fun Modifier.onHold(key: Any, action: () -> Unit): Modifier = pointerInput(key) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed || (change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+            }
+            true
+        }
+        if (released == null) {
+            action()
+            // Consome o resto do toque para não abrir a foto ou o vídeo ao levantar o dedo.
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
+        }
+    }
+}
+
+private fun previewOf(m: Message): String = when (m.kind) {
+    "text" -> m.body.orEmpty()
+    "image" -> "Foto"
+    "video" -> "Vídeo"
+    "audio" -> "Mensagem de voz"
+    else -> "Ficheiro"
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun MessageActions(onDismiss: () -> Unit, preview: String, rows: @Composable () -> Unit) {
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = PiColors.SurfaceHigh) {
+        Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 28.dp)) {
+            androidx.compose.material3.Text(
+                preview, color = PiColors.TextSecondary, fontSize = 14.sp, maxLines = 2,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+            rows()
+        }
+    }
+}
+
+@Composable
+private fun ActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, color: Color = Color.White, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+        Text(label, color = color, fontSize = 16.sp)
     }
 }
 
@@ -1210,6 +1288,9 @@ private fun VideoBody(m: Message, vm: ChatViewModel, fg: Color) {
         }
     }
 }
+
+// Só um áudio toca de cada vez.
+private var stopActiveVoice: (() -> Unit)? = null
 
 @Composable
 private fun VoiceMessageBody(m: Message, vm: ChatViewModel) {
@@ -1283,6 +1364,8 @@ private fun VoiceMessageBody(m: Message, vm: ChatViewModel) {
                                 current.pause()
                                 playing = false
                             } else {
+                                stopActiveVoice?.invoke()
+                                stopActiveVoice = { runCatching { current.pause() }; playing = false }
                                 current.start()
                                 playing = true
                             }
@@ -1312,6 +1395,8 @@ private fun VoiceMessageBody(m: Message, vm: ChatViewModel) {
                                         duration = prepared.duration
                                         Log.i("PiMsgVoice", "playback_prepared messageId=${m.id} durationMs=${prepared.duration} fileSize=${file.length()}")
                                         runCatching { prepared.playbackParams = prepared.playbackParams.setSpeed(speeds[speedIndex]) }
+                                        stopActiveVoice?.invoke()
+                                        stopActiveVoice = { runCatching { prepared.pause() }; playing = false }
                                         prepared.start()
                                         playing = true
                                         loading = false

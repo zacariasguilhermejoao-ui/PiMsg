@@ -72,6 +72,7 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
     private var lastNewestId: String? = null
     private var syncing = false
     private var refreshing = false
+    private var refreshAgain = false
     private var identityVerified = false
     private var verifiedFirebaseUid: String? = FirebaseAuth.getInstance().currentUser?.uid
     private val mediaInFlight = mutableSetOf<String>()
@@ -93,11 +94,14 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
     }
 
     suspend fun refresh() {
-        if (refreshing) return
+        if (refreshing) {
+            refreshAgain = true
+            return
+        }
         refreshing = true
         try {
         // Sempre mantém a cópia local visível se a rede falhar.
-        _state.update { it.copy(messages = local.read(convId)) }
+        _state.update { it.copy(messages = withLocalVoice(local.read(convId), it.messages)) }
         try {
             val activeFirebaseUid = FirebaseAuth.getInstance().currentUser?.uid
             if (!identityVerified || activeFirebaseUid != verifiedFirebaseUid) {
@@ -137,11 +141,7 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
                 }
             }
             val combined = local.read(convId).sortedByDescending { it.createdAt }
-            val typingName = runCatching {
-                val typing = Api.get("/v1/chats/$convId/typing").getJSONArray("typing")
-                if (typing.length() > 0) typing.getJSONObject(0).optString("display_name").takeIf { it.isNotBlank() } else null
-            }.getOrNull()
-            _state.update { it.copy(messages = combined, loading = false, typingName = typingName) }
+            _state.update { it.copy(messages = withLocalVoice(combined, it.messages), loading = false) }
             val targetLanguage = PiI18n.language
             viewModelScope.launch {
                 if (translationQuotaBlockedToday()) return@launch
@@ -184,6 +184,10 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
         }
         } finally {
             refreshing = false
+            if (refreshAgain) {
+                refreshAgain = false
+                viewModelScope.launch { refresh() }
+            }
         }
     }
 
@@ -194,9 +198,14 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
             val sender = _state.value.myId ?: return
             for (message in local.pending(convId).sortedBy { it.createdAt }) {
                 try {
-                    Api.post("/v1/chats/$convId/messages",
+                    val created = Api.post("/v1/chats/$convId/messages",
                         JSONObject().put("kind", "text").put("body", message.body.orEmpty()))
+                    val sent = message.copy(id = created.optString("id").ifBlank { message.id }, pending = false)
                     local.markSent(message.id)
+                    if (sent.id != message.id) local.saveServer(convId, listOf(sent))
+                    _state.update { state ->
+                        state.copy(messages = state.messages.map { if (it.id == message.id) sent else it }.distinctBy { it.id })
+                    }
                 } catch (e: Exception) {
                     if (e is ApiException && e.reason == "limit_link_replies") {
                         local.clearPending(convId)
@@ -218,6 +227,17 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
         } finally {
             syncing = false
         }
+    }
+
+    private fun withLocalVoice(saved: List<Message>, current: List<Message>): List<Message> =
+        (saved + current.filter { it.id.startsWith("voice-local-") }).sortedByDescending { it.createdAt }
+
+    suspend fun refreshTyping() {
+        val name = runCatching {
+            val typing = Api.get("/v1/chats/$convId/typing").getJSONArray("typing")
+            if (typing.length() > 0) typing.getJSONObject(0).optString("display_name").takeIf { it.isNotBlank() } else null
+        }.getOrNull()
+        _state.update { it.copy(typingName = name) }
     }
 
     fun setTyping(typing: Boolean) {
@@ -261,7 +281,7 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
         viewModelScope.launch {
             _state.update { it.copy(busy = true, error = null) }
             try {
-                val mime = cr.getType(uri) ?: "application/octet-stream"
+                var mime = cr.getType(uri) ?: "application/octet-stream"
                 var name: String? = null
                 var size = -1L
                 cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
@@ -272,14 +292,19 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
                 }
                 // Alguns fornecedores Android (Galeria, Documentos e nuvem) devolvem SIZE=-1.
                 // Copiamos primeiro para cache e validamos o tamanho real, sem rejeitar esses URIs.
-                if (size > MAX_MEDIA) {
+                if (size > MAX_MEDIA && !mime.startsWith("video/")) {
                     _state.update { it.copy(busy = false, error = "O ficheiro passa de 50 MB.") }
                     return@launch
                 }
-                val staged = File(appContext.cacheDir, "pimsg_upload_${java.util.UUID.randomUUID()}")
+                // Vídeos: só seguem os primeiros 2 minutos.
+                val video = if (mime.startsWith("video/")) com.isabgroup.pimsg.data.prepareVideo(appContext, uri) else null
+                if (video != null) mime = "video/mp4"
+                val staged = video ?: File(appContext.cacheDir, "pimsg_upload_${java.util.UUID.randomUUID()}")
                 try {
-                    cr.openInputStream(uri)?.use { input -> staged.outputStream().use { output -> input.copyTo(output) } }
-                        ?: throw ApiException(400, "ficheiro ilegivel")
+                    if (video == null) {
+                        cr.openInputStream(uri)?.use { input -> staged.outputStream().use { output -> input.copyTo(output) } }
+                            ?: throw ApiException(400, "ficheiro ilegivel")
+                    }
                     val actualSize = staged.length()
                     if (actualSize <= 0L) throw ApiException(400, "ficheiro vazio ou ilegivel")
                     if (actualSize > MAX_MEDIA) throw ApiException(413, "ficheiro invalido ou demasiado grande")
@@ -361,13 +386,13 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
 
     private fun uploadVoice(messageId: String, file: File, durationMs: Long) {
         viewModelScope.launch {
-            _state.update { state -> state.copy(busy = true, voiceSending = true, error = null,
+            _state.update { state -> state.copy(voiceSending = true, error = null,
                 messages = state.messages.map { if (it.id == messageId) it.copy(failed = false) else it }) }
             try {
-                withTimeout(20_000L) {
+                withTimeout(120_000L) {
                     if (!file.exists() || file.length() <= 0L) throw IllegalStateException("ficheiro de áudio vazio")
                     Log.i("PiMsgVoice", "send_started messageId=$messageId size=${file.length()} durationMs=$durationMs mime=audio/mp4")
-                    val mediaId = Api.upload({ FileInputStream(file) }, file.length(), "audio/mp4", timeoutMillis = 20_000)
+                    val mediaId = Api.upload({ FileInputStream(file) }, file.length(), "audio/mp4", timeoutMillis = 120_000)
                     Log.i("PiMsgVoice", "upload_succeeded messageId=$messageId mediaId=$mediaId")
                     val cachedVoice = PiMsgMedia.storeFromFile(appContext, mediaId, "audio/mp4", "mensagem-de-voz.m4a", file)
                     Log.i("PiMsgVoice", "voice_saved mediaId=$mediaId size=${cachedVoice.length()} path=${cachedVoice.absolutePath}")
@@ -378,7 +403,7 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
                     Log.i("PiMsgVoice", "message_created messageId=$serverMessageId mediaId=$mediaId")
                     _state.update { state -> state.copy(messages = state.messages.map { item ->
                         if (item.id == messageId) item.copy(id = serverMessageId, mediaId = mediaId, body = durationMs.toString(), pending = false, failed = false) else item
-                    }.sortedByDescending { it.createdAt }) }
+                    }.distinctBy { it.id }.sortedByDescending { it.createdAt }) }
                 }
                 voiceRetryFiles.remove(messageId)
                 voiceRetryDurations.remove(messageId)
@@ -391,7 +416,7 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
                     error = null,
                 ) }
             } finally {
-                _state.update { it.copy(busy = false, voiceSending = false) }
+                _state.update { it.copy(voiceSending = false) }
             }
         }
     }
@@ -525,9 +550,9 @@ class ChatViewModel(context: Context, private val convId: String) : ViewModel() 
         e is ApiException && e.code == 402 && e.reason == "limit_link_replies" ->
             "Atingiu as 500 respostas mensais através dos links personalizados. Poderá responder novamente no dia 1, às 00h00 (hora de Angola), ou ativar o Pro."
         e is ApiException && e.code == 402 && e.reason == "limit_messages" ->
-            "Limite diário de mensagens atingido. Volte amanhã, compre créditos ou ative o plano Pro."
+            "Não foi possível enviar. Tente novamente."
         e is ApiException && e.code == 413 && e.reason == "storage_quota_exceeded" ->
-            "O armazenamento da tua conta está cheio. Liberta espaço ou muda de plano."
+            "O armazenamento da tua conta está cheio. Liberta espaço para continuar."
         e is ApiException && e.code == 413 -> "O ficheiro excede o limite permitido de 50 MB."
         e is ApiException -> {
             val detail = runCatching {
